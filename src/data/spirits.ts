@@ -1,14 +1,43 @@
 import { PALETTE } from './palette.ts';
-import type { SpiritDef, SpiritId } from '../types/game.ts';
+import type { SpiritDef, SpiritId, SpiritTier } from '../types/game.ts';
 
+/**
+ * 20 枚器灵总表：
+ * - 费用梯度：3费×3 / 4费×6 / 5费×8 / 6费×3
+ * - 四大职能均衡：攻伐×5 / 控场×5 / 护体×5 / 灵枢×5
+ * - 六大流派分布：剑宗×3 / 流火×4 / 玄冰×3 / 紫雷×3 / 太极×4 / 青木×3
+ */
 export const SPIRIT_DEFS: SpiritDef[] = [
-  // ==================== 攻伐类 (4) ====================
+  // ==================== 攻伐 (5) ====================
+  {
+    id: 'return_talisman',
+    name: '回旋剑符',
+    title: '折锋扫墨',
+    shortRole: '[回旋] 分裂 [穿透] 剑符',
+    category: 'attack',
+    school: 'sword',
+    role: 'offense',
+    cost: 3,
+    cooldown: 1.35,
+    basePower: 18,
+    range: 340,
+    description: '掷出 [穿透] 剑符，至最远点分裂为返程小符飞回当前旋转槽位，随环横扫大扇区。',
+    tierNote: '[升阶] 折返分裂增至 {2/4/6} 枚，[三阶] 齐掷双旋金符',
+    visual: {
+      primary: '#2c8a7b',
+      secondary: PALETTE.gold,
+      petals: 4,
+      motif: 'return_talisman',
+    },
+  },
   {
     id: 'celadon_sword',
     name: '青瓷飞剑',
     title: '寻影穿云',
     shortRole: '[追踪] [穿透] 剑气',
     category: 'attack',
+    school: 'sword',
+    role: 'offense',
     cost: 4,
     cooldown: 1.05,
     basePower: 22,
@@ -28,6 +57,8 @@ export const SPIRIT_DEFS: SpiritDef[] = [
     title: '散星流火',
     shortRole: '环形 [朱砂星雨] 群伤',
     category: 'attack',
+    school: 'flame',
+    role: 'offense',
     cost: 4,
     cooldown: 1.35,
     basePower: 14,
@@ -47,6 +78,8 @@ export const SPIRIT_DEFS: SpiritDef[] = [
     title: '弧星坠阵',
     shortRole: '锁敌 [流星] [范围爆伤]',
     category: 'attack',
+    school: 'flame',
+    role: 'offense',
     cost: 5,
     cooldown: 1.7,
     basePower: 38,
@@ -66,6 +99,8 @@ export const SPIRIT_DEFS: SpiritDef[] = [
     title: '横扫弯月',
     shortRole: '宽幅 [月刃] [穿透] 横扫',
     category: 'attack',
+    school: 'flame',
+    role: 'offense',
     cost: 5,
     cooldown: 1.45,
     basePower: 30,
@@ -80,13 +115,36 @@ export const SPIRIT_DEFS: SpiritDef[] = [
     },
   },
 
-  // ==================== 控场类 (4) ====================
+  // ==================== 控场 (5) ====================
+  {
+    id: 'ink_lotus',
+    name: '墨毒幽莲',
+    title: '蚀骨传染',
+    shortRole: '[墨毒] [蚀甲] 阵亡传染',
+    category: 'control',
+    school: 'wood',
+    role: 'control',
+    cost: 3,
+    cooldown: 1.4,
+    basePower: 13,
+    range: 360,
+    description: '抛洒 [追踪] 毒瓣叠加 [墨毒] 与 [蚀甲]，宿主阵亡时莲爆传染全层毒素。',
+    tierNote: '[升阶] 齐抛毒瓣增至 {2/3/4} 枚，[三阶] 阵亡触发二次连锁盛放',
+    visual: {
+      primary: '#2f7a5c',
+      secondary: '#6b4c8e',
+      petals: 6,
+      motif: 'ink_lotus',
+    },
+  },
   {
     id: 'frost_halo',
     name: '玄冰光环',
     title: '六棱凝霜',
     shortRole: '群体 [玄冰] [减速]',
     category: 'control',
+    school: 'frost',
+    role: 'control',
     cost: 4,
     cooldown: 2.1,
     basePower: 16,
@@ -106,6 +164,8 @@ export const SPIRIT_DEFS: SpiritDef[] = [
     title: '玄涡牵引',
     shortRole: '漩涡 [牵引] [减速]',
     category: 'control',
+    school: 'taiji',
+    role: 'control',
     cost: 5,
     cooldown: 2.0,
     basePower: 15,
@@ -125,6 +185,8 @@ export const SPIRIT_DEFS: SpiritDef[] = [
     title: '鎏金震退',
     shortRole: '金波 [击退] [易伤]',
     category: 'control',
+    school: 'taiji',
+    role: 'control',
     cost: 5,
     cooldown: 2.05,
     basePower: 20,
@@ -144,11 +206,13 @@ export const SPIRIT_DEFS: SpiritDef[] = [
     title: '折雷连锁',
     shortRole: '[紫霄雷] 连锁弹射',
     category: 'control',
+    school: 'thunder',
+    role: 'control',
     cost: 5,
     cooldown: 1.5,
     basePower: 25,
     range: 370,
-    description: '降下 [紫霄雷] 在多名墨妖间弹射；配 [玄冰光环] 触发 [冰雷交织]。',
+    description: '降下 [紫霄雷] 在多名墨妖间弹射；配 [玄冰] 触发 [冰雷碎爆]。',
     tierNote: '[升阶] 雷链弹射目标增至 {3/5/7} 名，单跳伤害大幅提高',
     visual: {
       primary: PALETTE.violet,
@@ -158,24 +222,26 @@ export const SPIRIT_DEFS: SpiritDef[] = [
     },
   },
 
-  // ==================== 护体增幅类 (4) ====================
+  // ==================== 护体 (5) ====================
   {
-    id: 'star_wing',
-    name: '星轨光翼',
-    title: '邻位迅流',
-    shortRole: '左右 [邻位提速]',
+    id: 'bamboo_ward',
+    name: '翠竹灵障',
+    title: '清节挡煞',
+    shortRole: '[竹篱] 弹反 [护盾] [回血]',
     category: 'support',
-    cost: 4,
-    cooldown: 1.55,
-    basePower: 14,
-    range: 340,
-    description: '为同环左右相邻器灵提供 [提速]，并 [齐射] 双羽灵矢。',
-    tierNote: '[升阶] [邻位提速] 提升至 {+28%/+45%/+65%}',
+    school: 'wood',
+    role: 'guard',
+    cost: 3,
+    cooldown: 2.7,
+    basePower: 16,
+    range: 160,
+    description: '在环弧升起物理 [竹篱] 滞留并弹反冲锋墨箭，周期凝露提供 [护盾] 与 [回血]。',
+    tierNote: '[升阶] 延展至 {2/3/4} 节玉竹屏风，[三阶] 附带荆棘反伤',
     visual: {
-      primary: PALETTE.celadon,
-      secondary: PALETTE.gold,
-      petals: 4,
-      motif: 'star_wing',
+      primary: '#3f8c66',
+      secondary: '#9ad0a4',
+      petals: 3,
+      motif: 'bamboo_ward',
     },
   },
   {
@@ -184,6 +250,8 @@ export const SPIRIT_DEFS: SpiritDef[] = [
     title: '弧盾御敌',
     shortRole: '[旋转护盾] 挡怪加盾',
     category: 'support',
+    school: 'frost',
+    role: 'guard',
     cost: 4,
     cooldown: 2.6,
     basePower: 22,
@@ -198,11 +266,34 @@ export const SPIRIT_DEFS: SpiritDef[] = [
     },
   },
   {
+    id: 'thunder_pillar',
+    name: '伏雷镇杵',
+    title: '雷铠反掣',
+    shortRole: '[雷铠] [护盾] 受击反劈',
+    category: 'support',
+    school: 'thunder',
+    role: 'guard',
+    cost: 4,
+    cooldown: 2.4,
+    basePower: 24,
+    range: 250,
+    description: '周期赐予 [雷铠] [护盾]，[阵眼] 受击或近敌闯入警戒圈时反劈连锁 [紫霄雷] 与麻痹。',
+    tierNote: '[升阶] 反劈雷链增至 {3/5/7} 跳，[三阶] 附带近身震退',
+    visual: {
+      primary: '#6d4fa1',
+      secondary: PALETTE.gold,
+      petals: 4,
+      motif: 'thunder_pillar',
+    },
+  },
+  {
     id: 'lotus_plate',
     name: '青莲阵盘',
     title: '润脉净墨',
     shortRole: '[阵眼] [回血] [净墨]',
     category: 'support',
+    school: 'wood',
+    role: 'guard',
     cost: 5,
     cooldown: 3.1,
     basePower: 16,
@@ -217,16 +308,104 @@ export const SPIRIT_DEFS: SpiritDef[] = [
     },
   },
   {
+    id: 'flame_phoenix',
+    name: '离火玄凰',
+    title: '涅槃巡焰',
+    shortRole: '[火凰] 逆巡火墙 浴火清场',
+    category: 'support',
+    school: 'flame',
+    role: 'guard',
+    cost: 6,
+    cooldown: 2.5,
+    basePower: 32,
+    range: 260,
+    description: '召唤 [火凰] 逆向绕环拉出 [灼墨] 火墙，掠过友灵缩减冷却；低血触发浴火涅槃清场。',
+    tierNote: '[升阶] 火墙加宽且增盾，[三阶] 化作双凰对角同舞引爆涅槃',
+    visual: {
+      primary: '#d4482f',
+      secondary: '#f2b84b',
+      petals: 5,
+      motif: 'flame_phoenix',
+    },
+  },
+
+  // ==================== 灵枢 (5) ====================
+  {
+    id: 'star_wing',
+    name: '星轨光翼',
+    title: '邻位迅流',
+    shortRole: '左右 [邻位提速]',
+    category: 'support',
+    school: 'sword',
+    role: 'pivot',
+    cost: 4,
+    cooldown: 1.55,
+    basePower: 14,
+    range: 340,
+    description: '为同环左右相邻器灵提供 [提速]，并 [齐射] 双羽灵矢。',
+    tierNote: '[升阶] [邻位提速] 提升至 {+28%/+45%/+65%}',
+    visual: {
+      primary: PALETTE.celadon,
+      secondary: PALETTE.gold,
+      petals: 4,
+      motif: 'star_wing',
+    },
+  },
+  {
+    id: 'frost_prism',
+    name: '寒晶折镜',
+    title: '分光裂束',
+    shortRole: '冰镜 [折射] 弹道 {1} 分 {2~3}',
+    category: 'support',
+    school: 'frost',
+    role: 'pivot',
+    cost: 5,
+    cooldown: 2.2,
+    basePower: 18,
+    range: 260,
+    description: '外侧展开六棱冰镜，任何穿镜友方弹道当场 [折射] 分束并附加 [玄冰] [减速]。',
+    tierNote: '[升阶] 镜幅放宽且增伤，[三阶] 化作双面八棱镜幕 {1} 分 {3} 束',
+    visual: {
+      primary: '#3f7fb5',
+      secondary: '#a8d6f0',
+      petals: 6,
+      motif: 'frost_prism',
+    },
+  },
+  {
+    id: 'spirit_bell',
+    name: '紫冥灵钟',
+    title: '听雷震魂',
+    shortRole: '[鸣钟] 蓄录雷/共鸣伤二段爆',
+    category: 'support',
+    school: 'thunder',
+    role: 'pivot',
+    cost: 5,
+    cooldown: 2.9,
+    basePower: 22,
+    range: 270,
+    description: '展开听雷域蓄录域内承受的雷伤与 [共鸣] 伤，周期 [鸣钟] 释放全范围二段音波震爆。',
+    tierNote: '[升阶] 蓄能转化增至 {35%/50%/68%}，[三阶] 触发三叠震魂连响',
+    visual: {
+      primary: '#8258b2',
+      secondary: PALETTE.gold,
+      petals: 4,
+      motif: 'spirit_bell',
+    },
+  },
+  {
     id: 'tri_instrument',
     name: '聚灵三仪',
     title: '共鸣倍增',
-    shortRole: '放大十重 [共鸣] 伤害',
+    shortRole: '放大全阵 [共鸣] 伤害',
     category: 'support',
+    school: 'taiji',
+    role: 'pivot',
     cost: 6,
     cooldown: 1.85,
     basePower: 18,
     range: 360,
-    description: '大幅增幅 [对角连携]、[三才三角] 与 [三环交汇] 等几何 [共鸣] 威力。',
+    description: '大幅增幅 [对角连携]、[三才六合] 与 [多环交汇] 等几何 [共鸣] 威力。',
     tierNote: '[升阶] 全场几何 [共鸣] 增幅提升至 {+30%/+55%/+85%}',
     visual: {
       primary: PALETTE.gold,
@@ -235,31 +414,60 @@ export const SPIRIT_DEFS: SpiritDef[] = [
       motif: 'tri_instrument',
     },
   },
+  {
+    id: 'mirror_phantom',
+    name: '虚镜幻灵',
+    title: '照影双施',
+    shortRole: '[镜像] 复制同环 {180°} 对角技能',
+    category: 'support',
+    school: 'taiji',
+    role: 'pivot',
+    cost: 6,
+    cooldown: 1.75,
+    basePower: 20,
+    range: 360,
+    description: '自动 [镜像] 复制同环 {180°} 对角器灵技能独立施法，天然成 [对角连携]（不递归）。',
+    tierNote: '[升阶] 复制威力增至 {75%/100%/120%}，[三阶] 兼映右侧友灵双影施法',
+    visual: {
+      primary: '#536d8a',
+      secondary: '#d9b568',
+      petals: 8,
+      motif: 'mirror_phantom',
+    },
+  },
 ];
 
 export const SPIRIT_MAP: Record<SpiritId, SpiritDef> = Object.fromEntries(
   SPIRIT_DEFS.map((def) => [def.id, def])
 ) as Record<SpiritId, SpiritDef>;
 
-export function getTierPowerScale(tier: 1 | 2 | 3): number {
+/**
+ * 套装计件权重（用户拍板公式）：
+ * Ⅰ阶 = 1 件，Ⅱ阶 = 1 件，Ⅲ阶 = 2 件（未来 4 阶 = 2 件，5 阶 = 3 件）。
+ */
+export function getSpiritSetWeight(tier: SpiritTier): number {
+  return 1 + Math.floor((tier - 1) / 2);
+}
+
+export function getTierPowerScale(tier: SpiritTier): number {
   if (tier === 2) return 1.85;
   if (tier === 3) return 3.35;
   return 1;
 }
 
-export function getTierCooldownScale(tier: 1 | 2 | 3): number {
+export function getTierCooldownScale(tier: SpiritTier): number {
   if (tier === 2) return 0.88;
   if (tier === 3) return 0.74;
   return 1;
 }
 
-export function getStarWingHaste(tier: 1 | 2 | 3): number {
+export function getStarWingHaste(tier: SpiritTier): number {
   if (tier === 2) return 0.45;
   if (tier === 3) return 0.65;
   return 0.28;
 }
 
-export function getTriInstrumentAmp(tier: 1 | 2 | 3): number {
+export function getTriInstrumentAmp(tier: SpiritTier): number {
   if (tier === 2) return 0.55;
   if (tier === 3) return 0.85;
   return 0.3;

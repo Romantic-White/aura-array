@@ -14,7 +14,166 @@ export type SpiritId =
   | 'star_wing'
   | 'aegis_seal'
   | 'lotus_plate'
-  | 'tri_instrument';
+  | 'tri_instrument'
+  // 8 new expansion spirits (12 -> 20)
+  | 'return_talisman'
+  | 'ink_lotus'
+  | 'bamboo_ward'
+  | 'thunder_pillar'
+  | 'frost_prism'
+  | 'spirit_bell'
+  | 'flame_phoenix'
+  | 'mirror_phantom';
+
+export type SchoolTrait = 'sword' | 'flame' | 'frost' | 'thunder' | 'taiji' | 'wood';
+export type RoleTrait = 'offense' | 'control' | 'guard' | 'pivot';
+export type TraitTier = 0 | 2 | 3 | 4 | 5;
+
+export type GeoFormationId =
+  | 'adjacency'
+  | 'opposition'
+  | 'triad_hexagram'
+  | 'quadrant'
+  | 'bagua'
+  | 'alignment';
+
+export type FormationTier = 0 | 1 | 2 | 3;
+
+export interface TraitActiveState {
+  count: number;
+  tier: TraitTier;
+  nextThreshold: TraitTier | null;
+}
+
+export interface GeoActiveState {
+  id: GeoFormationId;
+  tier: FormationTier;
+  count: number;
+  detail: string;
+  nextHint: string | null;
+}
+
+export type TwoRingReactionId =
+  | 'twin_echo'
+  | 'frost_thunder_arc'
+  | 'flame_sword_wave'
+  | 'taiji_shockwave'
+  | 'frost_flame_steam'
+  | 'thunder_sword_arc'
+  | 'blade_aegis_pulse'
+  | 'pivot_amp_surge'
+  | 'swift_shadow_flash'
+  | 'starfire_barrage';
+
+export type GrandConjunctionKind =
+  | 'taiji_annihilation'
+  | 'frost_thunder_tribulation'
+  | 'myriad_swords_pierce'
+  | 'crimson_meteor_fall'
+  | 'golden_bell_bastion'
+  | 'triad_celestial_beam';
+
+export interface TwoRingPreview {
+  pairKey: string;
+  ringA: RingIndex;
+  slotA: number;
+  ringB: RingIndex;
+  slotB: number;
+  angle: number;
+  reactionId: TwoRingReactionId;
+  mode: 'fast' | 'lock';
+  color: string;
+  secondaryColor: string;
+}
+
+export interface TwoRingRay {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  angle: number;
+  reactionId: TwoRingReactionId;
+  color: string;
+  secondaryColor: string;
+  life: number;
+  maxLife: number;
+  power: number;
+}
+
+export interface OrbitalLock {
+  pairKey: string;
+  ringA: RingIndex;
+  slotA: number;
+  ringB: RingIndex;
+  slotB: number;
+  spiritAUid: string;
+  spiritBUid: string;
+  reactionId: TwoRingReactionId;
+  color: string;
+  secondaryColor: string;
+  angle: number;
+  elapsed: number;
+  duration: number;
+  tickTimer: number;
+}
+
+export interface PhoenixOrbiter {
+  ownerUid: string;
+  ring: RingIndex;
+  angle: number;
+  radius: number;
+  tier: SpiritTier;
+  trail: Array<{ x: number; y: number }>;
+  nirvanaCooldown: number;
+  hasteTickMap: Record<string, number>;
+}
+
+export interface PrismArc {
+  ownerUid: string;
+  ring: RingIndex;
+  slot: number;
+  angle: number;
+  radius: number;
+  arcSpan: number;
+  tier: SpiritTier;
+  flash: number;
+}
+
+export interface BambooArc {
+  ownerUid: string;
+  ring: RingIndex;
+  slot: number;
+  angle: number;
+  radius: number;
+  arcSpan: number;
+  tier: SpiritTier;
+  hp: number;
+  maxHp: number;
+  thornsDamage: number;
+  pulse: number;
+}
+
+export interface DelayedEchoEvent {
+  id: string;
+  delay: number;
+  kind:
+    | 'taiji_burst'
+    | 'bell_toll'
+    | 'lotus_bloom'
+    | 'sword_volley'
+    | 'grand_conjunction'
+    | 'flame_wave';
+  x: number;
+  y: number;
+  radius: number;
+  power: number;
+  color: string;
+  secondaryColor?: string;
+  sourceUid?: string;
+  angle?: number;
+  stacks?: number;
+  tier?: SpiritTier;
+}
 
 export type RingIndex = 0 | 1 | 2;
 export type RingDirection = 1 | -1;
@@ -66,6 +225,8 @@ export interface SpiritDef {
   title: string;
   shortRole: string;
   category: SpiritCategory;
+  school: SchoolTrait;
+  role: RoleTrait;
   cost: number;
   cooldown: number;
   basePower: number;
@@ -154,6 +315,8 @@ export interface AlignmentRay {
   life: number;
   maxLife: number;
   power: number;
+  conjunctionKind?: GrandConjunctionKind;
+  color?: string;
 }
 
 export interface PlacementHint {
@@ -163,6 +326,7 @@ export interface PlacementHint {
   color: string;
   priority: number;
   synergyKind: SynergyKind;
+  deltaDetail?: string;
 }
 
 export interface PreviewSynergyVisual {
@@ -171,9 +335,22 @@ export interface PreviewSynergyVisual {
   lines: Array<{ x1: number; y1: number; x2: number; y2: number }>;
   polygon?: Array<{ x: number; y: number }>;
   rayAngle?: number;
+  missingPoint?: { x: number; y: number };
+  deltaBadges?: string[];
 }
 
 export interface ActiveSynergySnapshot {
+  // New tiered school/role sets + modular geometric formations + dual-ring intersections
+  schools: Record<SchoolTrait, TraitActiveState>;
+  roles: Record<RoleTrait, TraitActiveState>;
+  geo: Record<GeoFormationId, GeoActiveState>;
+  adjacencyPairs: Array<{ ring: RingIndex; slotA: number; slotB: number }>;
+  incompleteQuadrants: Array<{ ring: RingIndex; slots: number[]; missingSlot: number }>;
+  twoRingPreviews: TwoRingPreview[];
+  twoRingRays: TwoRingRay[];
+  orbitalLocks: OrbitalLock[];
+
+  // Legacy fields preserved for full backward compatibility
   oppositions: OppositionLink[];
   triads: TriadFormation[];
   quadrants: QuadrantFormation[];
@@ -246,6 +423,16 @@ export interface EnemyEntity {
   hitFlash: number;
   bossSummonTimer: number;
   age: number;
+  // Expanded elemental & debuff states
+  poisonStacks: number;
+  poisonTimer: number;
+  poisonDps: number;
+  armorShred: number;
+  stunTimer: number;
+  burnTimer: number;
+  burnDps: number;
+  freezeTimer: number;
+  shockTimer: number;
 }
 
 export interface WaveSpawnGroup {
@@ -275,7 +462,11 @@ export type ProjectileKind =
   | 'feather'
   | 'orb'
   | 'alignment_meteor'
-  | 'star_sword';
+  | 'star_sword'
+  | 'talisman'
+  | 'lotus_petal'
+  | 'prism_beam'
+  | 'phoenix_feather';
 
 export interface ProjectileEntity {
   id: string;
@@ -301,6 +492,16 @@ export interface ProjectileEntity {
   angle: number;
   spin: number;
   trail: Array<{ x: number; y: number }>;
+  refracted?: boolean;
+  boomerang?: {
+    ownerUid: string;
+    splitCount: number;
+    returning: boolean;
+    originX: number;
+    originY: number;
+    maxDist: number;
+    traveled: number;
+  };
 }
 
 export interface LightningBolt {
@@ -329,7 +530,14 @@ export interface RippleEffect {
     | 'merge'
     | 'boss'
     | 'shatter'
-    | 'thunder';
+    | 'thunder'
+    | 'poison'
+    | 'bell'
+    | 'flame'
+    | 'bamboo'
+    | 'prism'
+    | 'freeze'
+    | 'echo';
   sides?: number;
 }
 
@@ -549,6 +757,32 @@ export interface GameState {
   flameGuardHealTimer: number;
   oppositionTickTimer: number;
   gallerySpawnTimer: number;
+
+  // Dual/Triple-ring intersection guard rails & orbital locks
+  twoRingPairCooldowns: Map<string, number>;
+  spiritCrossCooldowns: Map<string, number>;
+  bandThrottleCooldowns: Record<'0-1' | '1-2', number>;
+  ringFlipCooldowns: [number, number, number];
+  twoRingLastSignedDiff: Map<string, number>;
+  orbitalLocks: OrbitalLock[];
+
+  // New spirit & tiered-set runtime states
+  phoenixOrbiters: PhoenixOrbiter[];
+  prismArcs: PrismArc[];
+  bambooArcs: BambooArc[];
+  delayedEchoes: DelayedEchoEvent[];
+  bellChargeMap: Map<string, number>;
+  thunderHitCounter: number;
+  schoolTimers: {
+    swordVolley: number;
+    flameWave: number;
+    frostNova: number;
+    thunderField: number;
+    woodWave: number;
+    guardBreakCooldown: number;
+    adjacencyWave: number;
+    baguaThunder: number;
+  };
 
   uiVersion: number;
 }

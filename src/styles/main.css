@@ -3563,6 +3563,308 @@ body {
   color: var(--ink);
 }
 
+/* ==================== Expansion UI: Ring Relation, Tiered Sets, Dual Traits & 20-Spirit Codex ==================== */
+.ring-rel-row {
+  display: flex;
+  justify-content: center;
+  margin: -3px 0;
+  position: relative;
+  z-index: 1;
+}
+
+.ring-rel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: help;
+  border: 1px solid transparent;
+  background: rgba(255, 253, 248, 0.96);
+  box-shadow: 0 1px 4px rgba(39, 37, 35, 0.08);
+}
+
+.ring-rel-pill.is-fast {
+  color: #a93221;
+  border-color: rgba(201, 74, 56, 0.45);
+  background: linear-gradient(180deg, #fffaf4 0%, #fdeee6 100%);
+}
+
+.ring-rel-pill.is-lock {
+  color: #1f6c60;
+  border-color: rgba(60, 148, 135, 0.48);
+  background: linear-gradient(180deg, #f9fdfc 0%, #e7f6f2 100%);
+}
+
+/* Tiered School / Role Set Cards (② ③ ④ ⑤) */
+.trait-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.trait-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(39, 37, 35, 0.08);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.synergy-item.is-active .trait-count-pill {
+  background: var(--syn-color, var(--gold));
+  color: #fffdf8;
+}
+
+.trait-beads-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.trait-tier-beads {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.trait-bead {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: rgba(39, 37, 35, 0.34);
+  background: rgba(39, 37, 35, 0.06);
+  border: 1px solid rgba(39, 37, 35, 0.14);
+}
+
+.trait-bead.is-lit {
+  color: #fffdf8;
+  background: var(--syn-color, var(--gold));
+  border-color: var(--syn-color, var(--gold));
+  box-shadow: 0 1px 4px rgba(39, 37, 35, 0.16);
+}
+
+.trait-bead.is-next {
+  color: #9e5c0a;
+  background: rgba(232, 168, 56, 0.2);
+  border-color: var(--gold);
+  animation: bead-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes bead-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(197, 144, 50, 0.38);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(197, 144, 50, 0.18);
+  }
+}
+
+.synergy-item.is-near-upgrade {
+  border-color: rgba(197, 144, 50, 0.72);
+}
+
+/* 3-Stage Geometric Formation Seals ([小] [大] [满]) */
+.geo-seal-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.geo-seal-pip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-family: var(--font-serif);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: rgba(39, 37, 35, 0.34);
+  background: rgba(39, 37, 35, 0.05);
+  border: 1px solid rgba(39, 37, 35, 0.14);
+}
+
+.geo-seal-pip.is-lit.tier-1 {
+  color: #1f6d61;
+  background: rgba(60, 148, 135, 0.16);
+  border-color: rgba(60, 148, 135, 0.58);
+}
+
+.geo-seal-pip.is-lit.tier-2 {
+  color: #8c560d;
+  background: rgba(197, 144, 50, 0.22);
+  border-color: rgba(197, 144, 50, 0.72);
+}
+
+.geo-seal-pip.is-lit.tier-3 {
+  color: #fffaf0;
+  background: linear-gradient(135deg, #cf4e3a 0%, #c59032 100%);
+  border-color: #b5402d;
+  box-shadow: 0 1px 6px rgba(201, 74, 56, 0.32);
+}
+
+.geo-seal-pip.is-current {
+  transform: scale(1.06);
+}
+
+.synergy-mini-chip.is-geo-chip {
+  border-style: dashed;
+  border-color: rgba(197, 144, 50, 0.38);
+}
+
+/* Dual School + Role Mini Trait Pills (Shop & Inspector) */
+.dual-trait-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 2px 0;
+}
+
+.mini-trait-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  height: 17px;
+  border-radius: 4px;
+  border: 1px solid rgba(39, 37, 35, 0.2);
+  background: rgba(255, 253, 248, 0.92);
+  font-family: var(--font-serif);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.mini-weight-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  height: 17px;
+  border-radius: 4px;
+  background: rgba(197, 144, 50, 0.16);
+  border: 1px solid rgba(197, 144, 50, 0.45);
+  color: #7d4e0b;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: help;
+}
+
+/* Codex Tab 2 Dual Filter Bar & Tier Weight Badge */
+.codex-role-filters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.codex-school-filters {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.codex-school-pill {
+  border: 1px solid var(--ink-line);
+  border-radius: 6px;
+  background: rgba(255, 253, 248, 0.85);
+  color: var(--ink-soft);
+  font-family: var(--font-serif);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 2px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.codex-school-pill:hover {
+  border-color: var(--gold);
+  background: #fffdf8;
+}
+
+.codex-school-pill.is-active {
+  border-color: var(--celadon);
+  background: var(--celadon);
+  color: #fffdf8;
+}
+
+.codex-empty-note {
+  grid-column: 1 / -1;
+  padding: 20px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.codex-tier-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.codex-tier-weight {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(197, 144, 50, 0.16);
+  color: #7d4e0b;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Codex Tab 3 Tiered Formation / Set / Intersection Grids */
+.codex-tiered-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.codex-tier-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.codex-tier-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.codex-tier-row .geo-seal-pip,
+.codex-tier-row .trait-bead {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
 /* ==================== Responsive ==================== */
 @media (max-width: 1120px) {
   .side-left {
@@ -3598,4 +3900,15 @@ body {
   .title-secondary-row {
     grid-template-columns: 1fr;
   }
+}
+
+/* Subtle Author Signature */
+.title-author-credit {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: rgba(39, 37, 35, 0.46);
+  user-select: none;
 }

@@ -1,34 +1,56 @@
 import { AudioSynth } from '../audio/synth.ts';
-import {
-  ELEMENTAL_SYNERGY_KINDS,
-  GEOMETRIC_SYNERGY_KINDS,
-  GLOSSARY_ENTRIES,
-  SPIRIT_CODEX_META,
-  SYNERGY_CODEX_RICH_DESC,
-} from '../data/codex.ts';
+import { GLOSSARY_ENTRIES, SPIRIT_CODEX_META } from '../data/codex.ts';
 import { GALLERY_PRESETS } from '../data/gallery.ts';
-import { CATEGORY_LABELS, RING_CONFIGS, TIER_NAMES } from '../data/palette.ts';
+import {
+  GRAND_CONJUNCTIONS,
+  GRAND_CONJUNCTION_ORDER,
+  TWO_RING_REACTIONS,
+  TWO_RING_REACTION_ORDER,
+} from '../data/intersections.ts';
+import { RING_CONFIGS, TIER_NAMES } from '../data/palette.ts';
 import {
   SPIRIT_DEFS,
   SPIRIT_MAP,
+  getSpiritSetWeight,
   getTierCooldownScale,
   getTierPowerScale,
 } from '../data/spirits.ts';
-import { SYNERGY_DEFS } from '../data/synergies.ts';
+import {
+  GEO_FORMATION_DEFS,
+  GEO_FORMATION_ORDER,
+  ROLE_ORDER,
+  ROLE_SET_DEFS,
+  SCHOOL_ORDER,
+  SCHOOL_SET_DEFS,
+} from '../data/synergies.ts';
 import { CanvasRenderer } from '../render/canvasRenderer.ts';
 import { exportFormationPoster } from '../render/posterExporter.ts';
 import { getSpiritIconDataUrl } from '../render/spiritGlyphs.ts';
 import { AuraArrayEngine } from '../sim/engine.ts';
-import type { SpiritCategory, SpiritId, SpiritTier } from '../types/game.ts';
+import type { RoleTrait, SchoolTrait, SpiritId, SpiritTier } from '../types/game.ts';
 import { renderRichText } from './richText.ts';
 
 export type CodexTabId = 'formations' | 'spirits' | 'glossary';
+
+const TIER_CIRCLES: Record<2 | 3 | 4 | 5, string> = {
+  2: '②',
+  3: '③',
+  4: '④',
+  5: '⑤',
+};
+
+const GEO_BADGES: Record<1 | 2 | 3, string> = {
+  1: '小',
+  2: '大',
+  3: '满',
+};
 
 export class CodexModalController {
   private activeTab: CodexTabId = 'formations';
   private activePresetId: string = GALLERY_PRESETS[0].id;
   private activeSpiritId: SpiritId = SPIRIT_DEFS[0].id;
-  private activeCategory: 'all' | SpiritCategory = 'all';
+  private activeRole: 'all' | RoleTrait = 'all';
+  private activeSchool: 'all' | SchoolTrait = 'all';
   private previewTargets = true;
 
   private previewEngine: AuraArrayEngine | null = null;
@@ -77,31 +99,27 @@ export class CodexModalController {
       <span class="codex-seal" aria-hidden="true">典</span>
       <div>
         <h2 class="codex-title">器灵图鉴 · 阵道百科</h2>
-        <div class="codex-sub">随时翻阅仙阵演武、十二器灵三阶成长与十重共鸣词条</div>
+        <div class="codex-sub">仙阵演武、二十器灵三阶成长、阶梯套装与跨环交会速查</div>
       </div>
     `;
 
     const tabBar = document.createElement('div');
     tabBar.className = 'codex-tabs';
-    tabBar.setAttribute('role', 'tablist');
-
     const tabs: Array<{ id: CodexTabId; label: string }> = [
-      { id: 'formations', label: '仙阵观摩' },
-      { id: 'spirits', label: '器灵图鉴' },
-      { id: 'glossary', label: '共鸣与词条' },
+      { id: 'formations', label: `仙阵观摩 (${GALLERY_PRESETS.length})` },
+      { id: 'spirits', label: `器灵图鉴 (${SPIRIT_DEFS.length})` },
+      { id: 'glossary', label: '套装 · 阵法 · 词条' },
     ];
-    for (const t of tabs) {
+    for (const tab of tabs) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `codex-tab-btn${this.activeTab === t.id ? ' is-active' : ''}`;
-      btn.dataset.codexTab = t.id;
-      btn.setAttribute('role', 'tab');
-      btn.setAttribute('aria-selected', String(this.activeTab === t.id));
-      btn.textContent = t.label;
+      btn.id = `codex-tab-${tab.id}`;
+      btn.className = `codex-tab-btn${this.activeTab === tab.id ? ' is-active' : ''}`;
+      btn.textContent = tab.label;
       btn.addEventListener('click', () => {
-        if (this.activeTab === t.id) return;
+        if (this.activeTab === tab.id) return;
         this.playClick();
-        this.activeTab = t.id;
+        this.activeTab = tab.id;
         this.renderInto(container);
       });
       tabBar.appendChild(btn);
@@ -112,7 +130,7 @@ export class CodexModalController {
     closeX.id = 'btn-codex-close-x';
     closeX.className = 'codex-close-x';
     closeX.textContent = '×';
-    closeX.dataset.tip = '关闭图鉴 (Esc)';
+    closeX.setAttribute('aria-label', '关闭图鉴');
     closeX.addEventListener('click', () => {
       this.playClick();
       this.onClose();
@@ -120,7 +138,6 @@ export class CodexModalController {
 
     header.append(titleGroup, tabBar, closeX);
 
-    // Body pane
     const body = document.createElement('div');
     body.className = 'codex-body';
 
@@ -132,25 +149,29 @@ export class CodexModalController {
       this.renderGlossaryTab(body);
     }
 
-    // Footer bar
     const footer = document.createElement('div');
     footer.className = 'codex-footer';
 
     const footHint = document.createElement('span');
     footHint.className = 'codex-footer-hint';
-    footHint.textContent = '演阵中打开图鉴会自动暂停战局，关闭后无缝恢复。';
+    footHint.textContent =
+      this.activeTab === 'formations'
+        ? '提示：关闭演武靶标可静止悬停查看每枚器灵双标签，点击可直跳档案；按 Esc 关闭图鉴'
+        : this.activeTab === 'spirits'
+          ? '提示：套装计件规则为 Ⅰ/Ⅱ阶计 1 件、Ⅲ阶仙器计 2 件；按职能或流派可组合筛选'
+          : '提示：按 Esc 或点击「返回」立即回到先前画面，实战中打开会自动暂停';
 
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.id = 'btn-codex-return';
-    closeBtn.className = 'primary-cta cta-compact';
-    closeBtn.textContent = '返回';
-    closeBtn.addEventListener('click', () => {
+    const backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.id = 'btn-codex-close';
+    backBtn.className = 'icon-btn btn-confirm-safe';
+    backBtn.textContent = '返回';
+    backBtn.addEventListener('click', () => {
       this.playClick();
       this.onClose();
     });
 
-    footer.append(footHint, closeBtn);
+    footer.append(footHint, backBtn);
     container.append(header, body, footer);
   }
 
@@ -158,7 +179,7 @@ export class CodexModalController {
     const layout = document.createElement('div');
     layout.className = 'codex-formations-layout';
 
-    // Left preset list (6 iconic formations)
+    // Left preset list (all 8 iconic formations)
     const listCol = document.createElement('div');
     listCol.className = 'codex-preset-list';
 
@@ -226,7 +247,7 @@ export class CodexModalController {
     descTitle.textContent = `${activePreset.name} · 阵型思路`;
     const descBody = document.createElement('div');
     descBody.className = 'codex-stage-desc-body';
-    renderRichText(descBody, this.formatPresetRichDesc(activePreset.id, activePreset.description));
+    renderRichText(descBody, activePreset.description);
     descBox.append(descTitle, descBody);
 
     const actions = document.createElement('div');
@@ -243,6 +264,7 @@ export class CodexModalController {
       st.particles = [];
       st.callouts = [];
       st.synergy.alignmentRays = [];
+      st.synergy.twoRingRays = [];
       for (const ring of st.rings) {
         for (const sp of ring.slots) {
           if (sp) sp.castFlash = 0;
@@ -302,10 +324,8 @@ export class CodexModalController {
     }
     this.previewEngine = prevEngine;
 
-    // Render active synergy badges into synStrip
     this.populatePreviewSynergyStrip(synStrip, prevEngine);
 
-    // Defer 1 tick until modal layout size is computed, then start smooth RAF loop
     this.previewRenderer = new CanvasRenderer(canvas);
     this.previewResizeObserver = new ResizeObserver(() => {
       this.previewRenderer?.resize();
@@ -337,6 +357,8 @@ export class CodexModalController {
       canvas.style.cursor = 'pointer';
 
       const def = SPIRIT_MAP[spirit.defId];
+      const schoolDef = SCHOOL_SET_DEFS[def.school];
+      const roleDef = ROLE_SET_DEFS[def.role];
       const key = `${hit.ring}_${hit.slot}_${spirit.defId}_${spirit.tier}`;
       if (key !== lastHoverKey) {
         lastHoverKey = key;
@@ -358,7 +380,7 @@ export class CodexModalController {
 
         const metaRow = document.createElement('div');
         metaRow.className = 'codex-hover-meta';
-        metaRow.textContent = `${CATEGORY_LABELS[def.category].name} · ${RING_CONFIGS[hit.ring].name} · 招募 ${def.cost} 灵石`;
+        metaRow.textContent = `${schoolDef.name}·${roleDef.name} · ${RING_CONFIGS[hit.ring].name} · 计${getSpiritSetWeight(spirit.tier)}件`;
         titles.append(nameRow, metaRow);
         head.append(icon, titles);
 
@@ -374,10 +396,9 @@ export class CodexModalController {
         hoverTip.classList.remove('is-hidden');
       }
 
-      // Position card cleanly inside canvasFrame without clipping
       const frameRect = canvasFrame.getBoundingClientRect();
-      const tipW = hoverTip.offsetWidth || 226;
-      const tipH = hoverTip.offsetHeight || 96;
+      const tipW = hoverTip.offsetWidth || 236;
+      const tipH = hoverTip.offsetHeight || 100;
       const pad = 10;
       let left = clientX - frameRect.left + 16;
       let top = clientY - frameRect.top - tipH * 0.5;
@@ -402,7 +423,8 @@ export class CodexModalController {
       if (!spirit) return;
       this.playClick();
       this.activeTab = 'spirits';
-      this.activeCategory = 'all';
+      this.activeRole = 'all';
+      this.activeSchool = 'all';
       this.activeSpiritId = spirit.defId;
       this.renderInto(modalRoot);
     });
@@ -423,44 +445,41 @@ export class CodexModalController {
     this.previewRafId = window.requestAnimationFrame(tick);
   }
 
-  private formatPresetRichDesc(id: string, fallback: string): string {
-    switch (id) {
-      case 'quadrant_frost_thunder':
-        return '内环 {4/4} 激活 [四象方阵]，[玄冰光环] 配合 [紫霄雷印] 持续引爆 [冰雷交织] 链雷。';
-      case 'hexagram_sword':
-        return '中环 {6/6} 绽放 [六合星芒]，[青瓷飞剑] 配 [邻位提速] 触发满屏 [万剑归宗] 剑潮。';
-      case 'taiji_flame':
-        return '阴阳双核驱动 [阴阳合璧]，中环结 [三才三角] 护阵，[炽焰星轮] 配 [玄盾法印] 引燃 [流火护天]。';
-      case 'fountain_meteor':
-        return '内外顺转、中环逆转，高频触发 [三环交汇] 鎏金 [流星雨]，配 [聚灵三仪] 倍增 [共鸣] 爆发。';
-      case 'flame_opposition':
-        return '三环全对角布阵织出 {9} 重 [对角连携] [激光] 网，兼得 [四象方阵] 与宽幅 [月刃] 绞杀妖潮。';
-      case 'grand_complete':
-        return '{18} 枚 [三阶仙器] 满编终阵，[八卦周天] [六合星芒] [四象方阵] [阴阳合璧] 与 [冰雷交织] 齐开！';
-      default:
-        return fallback;
-    }
-  }
-
   private populatePreviewSynergyStrip(strip: HTMLElement, engine: AuraArrayEngine): void {
     const syn = engine.state.synergy;
-    const activeNames: string[] = [];
-    if (syn.baguaActive) activeNames.push('八卦周天');
-    if (syn.hexagramActive) activeNames.push('六合星芒');
-    if (syn.quadrants.length > 0) activeNames.push('四象方阵');
-    if (syn.triads.length > 0) activeNames.push('三才三角');
-    if (syn.oppositions.length > 0) activeNames.push('对角连携');
-    if (syn.alignmentCount > 0) activeNames.push('三环交汇');
-    if (syn.taijiActive) activeNames.push('阴阳合璧');
-    if (syn.swordArrayActive) activeNames.push('万剑归宗');
-    if (syn.frostThunderActive) activeNames.push('冰雷交织');
-    if (syn.flameGuardActive) activeNames.push('流火护天');
+    const pills: Array<{ label: string; color?: string }> = [];
+
+    for (const gid of GEO_FORMATION_ORDER) {
+      const g = syn.geo[gid];
+      if (g.tier > 0) {
+        const def = GEO_FORMATION_DEFS[gid];
+        pills.push({
+          label: `${def.name}[${GEO_BADGES[g.tier as 1 | 2 | 3]}]`,
+          color: def.color,
+        });
+      }
+    }
+
+    for (const sid of SCHOOL_ORDER) {
+      const st = syn.schools[sid];
+      if (st.tier >= 2) {
+        const def = SCHOOL_SET_DEFS[sid];
+        pills.push({
+          label: `${def.name}${TIER_CIRCLES[st.tier as 2 | 3 | 4 | 5]}`,
+          color: def.color,
+        });
+      }
+    }
 
     strip.innerHTML = '';
-    for (const label of activeNames.slice(0, 6)) {
+    for (const item of pills.slice(0, 7)) {
       const chip = document.createElement('span');
       chip.className = 'codex-stage-syn-pill';
-      chip.textContent = label;
+      chip.textContent = item.label;
+      if (item.color) {
+        chip.style.borderColor = `${item.color}88`;
+        chip.style.color = item.color;
+      }
       strip.appendChild(chip);
     }
   }
@@ -469,75 +488,106 @@ export class CodexModalController {
     const layout = document.createElement('div');
     layout.className = 'codex-spirits-layout';
 
-    // Left column: category filter pills + 12 spirit cards
+    // Left column: Role filter row + School filter row + 20 spirit tiles
     const leftCol = document.createElement('div');
     leftCol.className = 'codex-spirit-list-col';
 
-    const filters = document.createElement('div');
-    filters.className = 'codex-cat-filters';
-    const filterItems: Array<{ id: 'all' | SpiritCategory; label: string }> = [
-      { id: 'all', label: '全部 (12)' },
-      { id: 'attack', label: '攻伐 (4)' },
-      { id: 'control', label: '控场 (4)' },
-      { id: 'support', label: '护体 (4)' },
+    const roleFilters = document.createElement('div');
+    roleFilters.className = 'codex-role-filters';
+    const roleItems: Array<{ id: 'all' | RoleTrait; label: string }> = [
+      { id: 'all', label: `全部(${SPIRIT_DEFS.length})` },
+      ...ROLE_ORDER.map((r) => ({
+        id: r as RoleTrait,
+        label: `${ROLE_SET_DEFS[r].name}(${SPIRIT_DEFS.filter((d) => d.role === r).length})`,
+      })),
     ];
-    for (const f of filterItems) {
+    for (const f of roleItems) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `codex-filter-btn${this.activeCategory === f.id ? ' is-active' : ''}`;
+      btn.className = `codex-filter-btn${this.activeRole === f.id ? ' is-active' : ''}`;
       btn.textContent = f.label;
       btn.addEventListener('click', () => {
-        if (this.activeCategory === f.id) return;
+        if (this.activeRole === f.id) return;
         this.playClick();
-        this.activeCategory = f.id;
-        const visible = SPIRIT_DEFS.filter(
-          (d) => this.activeCategory === 'all' || d.category === this.activeCategory
-        );
-        if (!visible.some((d) => d.id === this.activeSpiritId) && visible[0]) {
-          this.activeSpiritId = visible[0].id;
-        }
+        this.activeRole = f.id;
+        this.ensureActiveSpiritVisible();
         this.renderInto(modalRoot);
       });
-      filters.appendChild(btn);
+      roleFilters.appendChild(btn);
+    }
+
+    const schoolFilters = document.createElement('div');
+    schoolFilters.className = 'codex-school-filters';
+    const schoolItems: Array<{ id: 'all' | SchoolTrait; label: string; color?: string }> = [
+      { id: 'all', label: '全流派' },
+      ...SCHOOL_ORDER.map((s) => ({
+        id: s as SchoolTrait,
+        label: SCHOOL_SET_DEFS[s].name,
+        color: SCHOOL_SET_DEFS[s].color,
+      })),
+    ];
+    for (const sf of schoolItems) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `codex-school-pill${this.activeSchool === sf.id ? ' is-active' : ''}`;
+      btn.textContent = sf.label;
+      if (sf.color && this.activeSchool !== sf.id) {
+        btn.style.color = sf.color;
+      }
+      btn.addEventListener('click', () => {
+        if (this.activeSchool === sf.id) return;
+        this.playClick();
+        this.activeSchool = sf.id;
+        this.ensureActiveSpiritVisible();
+        this.renderInto(modalRoot);
+      });
+      schoolFilters.appendChild(btn);
     }
 
     const listGrid = document.createElement('div');
     listGrid.className = 'codex-spirit-grid';
 
-    const filtered = SPIRIT_DEFS.filter(
-      (d) => this.activeCategory === 'all' || d.category === this.activeCategory
-    );
-    for (const def of filtered) {
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = `codex-spirit-tile${def.id === this.activeSpiritId ? ' is-active' : ''}`;
-      card.dataset.spiritId = def.id;
+    const filtered = this.getFilteredSpirits();
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'codex-empty-note';
+      empty.textContent = '当前流派与职能组合暂无器灵，请切换筛选条件。';
+      listGrid.appendChild(empty);
+    } else {
+      for (const def of filtered) {
+        const sDef = SCHOOL_SET_DEFS[def.school];
+        const rDef = ROLE_SET_DEFS[def.role];
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `codex-spirit-tile${def.id === this.activeSpiritId ? ' is-active' : ''}`;
+        card.dataset.spiritId = def.id;
 
-      const img = document.createElement('img');
-      img.src = getSpiritIconDataUrl(def.id, 1);
-      img.alt = def.name;
+        const img = document.createElement('img');
+        img.src = getSpiritIconDataUrl(def.id, 1);
+        img.alt = def.name;
 
-      const info = document.createElement('div');
-      info.className = 'codex-spirit-tile-info';
-      info.innerHTML = `
-        <div class="codex-spirit-tile-name">${def.name}</div>
-        <div class="codex-spirit-tile-meta">
-          <span style="color:${CATEGORY_LABELS[def.category].color}">${CATEGORY_LABELS[def.category].name === '护体增幅' ? '护体' : CATEGORY_LABELS[def.category].name}</span>
-          <strong>◆ ${def.cost}</strong>
-        </div>
-      `;
+        const info = document.createElement('div');
+        info.className = 'codex-spirit-tile-info';
+        info.innerHTML = `
+          <div class="codex-spirit-tile-name">${def.name}</div>
+          <div class="codex-spirit-tile-meta">
+            <span><b style="color:${sDef.color}">${sDef.name}</b>·<b style="color:${rDef.color}">${rDef.name}</b></span>
+            <strong>◆${def.cost}</strong>
+          </div>
+        `;
 
-      card.append(img, info);
-      card.addEventListener('click', () => {
-        if (this.activeSpiritId === def.id) return;
-        this.playClick();
-        this.activeSpiritId = def.id;
-        this.renderInto(modalRoot);
-      });
-      listGrid.appendChild(card);
+        card.append(img, info);
+        card.addEventListener('click', () => {
+          if (this.activeSpiritId === def.id) return;
+          this.playClick();
+          this.activeSpiritId = def.id;
+          this.renderInto(modalRoot);
+        });
+        listGrid.appendChild(card);
+      }
     }
 
-    leftCol.append(filters, listGrid);
+    leftCol.append(roleFilters, schoolFilters, listGrid);
 
     // Right column: complete 3-tier dossier for activeSpiritId
     const detailCol = document.createElement('div');
@@ -545,11 +595,11 @@ export class CodexModalController {
 
     const def = SPIRIT_MAP[this.activeSpiritId] ?? SPIRIT_DEFS[0];
     const meta = SPIRIT_CODEX_META[def.id];
-    const cat = CATEGORY_LABELS[def.category];
+    const schoolDef = SCHOOL_SET_DEFS[def.school];
+    const roleDef = ROLE_SET_DEFS[def.role];
     const upg2Cost = Math.ceil(def.cost * 3.0);
     const upg3Cost = Math.ceil(def.cost * 6.5);
 
-    // Hero block
     const hero = document.createElement('div');
     hero.className = 'codex-detail-hero';
 
@@ -567,20 +617,30 @@ export class CodexModalController {
     nameEl.textContent = def.name;
     nameEl.style.color = def.visual.primary;
 
-    const catPill = document.createElement('span');
-    catPill.className = 'codex-detail-cat';
-    catPill.textContent = cat.name;
-    catPill.style.color = cat.color;
+    const schoolPill = document.createElement('span');
+    schoolPill.className = 'codex-detail-cat';
+    schoolPill.textContent = `${schoolDef.name}流派`;
+    schoolPill.style.color = schoolDef.color;
+    schoolPill.style.borderColor = `${schoolDef.color}66`;
+
+    const rolePill = document.createElement('span');
+    rolePill.className = 'codex-detail-cat';
+    rolePill.textContent = `${roleDef.name}职能`;
+    rolePill.style.color = roleDef.color;
+    rolePill.style.borderColor = `${roleDef.color}66`;
 
     const costPill = document.createElement('span');
     costPill.className = 'codex-detail-cost';
     costPill.textContent = `招募 ◆ ${def.cost} 灵石`;
 
-    nameRow.append(nameEl, catPill, costPill);
+    nameRow.append(nameEl, schoolPill, rolePill, costPill);
 
     const roleEl = document.createElement('div');
     roleEl.className = 'codex-detail-role';
-    renderRichText(roleEl, `核心定位：${def.shortRole} · 射程 {${def.range}}`);
+    renderRichText(
+      roleEl,
+      `核心定位：${def.shortRole} · 射程 {${def.range}} · 套装计件：Ⅰ/Ⅱ阶 {1} 件 · Ⅲ阶 {2} 件`
+    );
 
     const descEl = document.createElement('p');
     descEl.className = 'codex-detail-desc';
@@ -612,11 +672,17 @@ export class CodexModalController {
       tImg.src = getSpiritIconDataUrl(def.id, t);
       tImg.alt = `${def.name} ${TIER_NAMES[t]}`;
 
+      const tTitleWrap = document.createElement('div');
+      tTitleWrap.className = 'codex-tier-title-wrap';
       const tLabel = document.createElement('div');
       tLabel.className = 'codex-tier-title';
       tLabel.textContent = TIER_NAMES[t];
+      const tWeight = document.createElement('span');
+      tWeight.className = 'codex-tier-weight';
+      tWeight.textContent = `套装计 ${getSpiritSetWeight(t)} 件`;
+      tTitleWrap.append(tLabel, tWeight);
 
-      tHead.append(tImg, tLabel);
+      tHead.append(tImg, tTitleWrap);
 
       const power = Math.round(def.basePower * getTierPowerScale(t));
       const cd = (def.cooldown * getTierCooldownScale(t)).toFixed(2);
@@ -637,7 +703,7 @@ export class CodexModalController {
     comboBox.className = 'codex-combo-box';
     const comboHeading = document.createElement('div');
     comboHeading.className = 'codex-section-label';
-    comboHeading.textContent = '推荐搭配与共鸣思路';
+    comboHeading.textContent = '推荐搭配与构筑思路';
 
     const comboList = document.createElement('ul');
     comboList.className = 'codex-combo-list';
@@ -653,39 +719,169 @@ export class CodexModalController {
     body.appendChild(layout);
   }
 
+  private getFilteredSpirits() {
+    return SPIRIT_DEFS.filter(
+      (d) =>
+        (this.activeRole === 'all' || d.role === this.activeRole) &&
+        (this.activeSchool === 'all' || d.school === this.activeSchool)
+    );
+  }
+
+  private ensureActiveSpiritVisible(): void {
+    const visible = this.getFilteredSpirits();
+    if (visible.length > 0 && !visible.some((d) => d.id === this.activeSpiritId)) {
+      this.activeSpiritId = visible[0].id;
+    }
+  }
+
   private renderGlossaryTab(body: HTMLElement): void {
     const wrap = document.createElement('div');
     wrap.className = 'codex-glossary-scroll';
 
-    // Section 1: 10 Synergies grouped cleanly into Geometric (6) & Elemental (4)
-    const synHeading = document.createElement('div');
-    synHeading.className = 'codex-group-heading';
-    synHeading.innerHTML = '<h3>十重共鸣速查</h3><span>几何阵位共鸣 ×6 · 元素流派共鸣 ×4</span>';
-
-    const geoLabel = document.createElement('div');
-    geoLabel.className = 'codex-sub-label';
-    geoLabel.textContent = '几何阵型共鸣（看阵位排布）';
+    // Section 1: 6 Modular 3-Tier Geometric Formations
+    const geoHeading = document.createElement('div');
+    geoHeading.className = 'codex-group-heading';
+    geoHeading.innerHTML =
+      '<h3>一、六大可拆拼几何阵法</h3><span>[小] 2~3枚即亮 · [大] 中期跃升 · [满] 圆满奇观</span>';
 
     const geoGrid = document.createElement('div');
-    geoGrid.className = 'codex-synergy-grid';
-    for (const kind of GEOMETRIC_SYNERGY_KINDS) {
-      geoGrid.appendChild(this.createSynergyCard(kind));
+    geoGrid.className = 'codex-tiered-grid';
+    for (const gid of GEO_FORMATION_ORDER) {
+      const def = GEO_FORMATION_DEFS[gid];
+      const card = document.createElement('div');
+      card.className = 'codex-syn-card';
+      card.style.setProperty('--syn-accent', def.color);
+
+      const top = document.createElement('div');
+      top.className = 'codex-syn-top';
+      const name = document.createElement('strong');
+      name.textContent = def.name;
+      name.style.color = def.color;
+      const rule = document.createElement('span');
+      rule.className = 'codex-syn-rule';
+      rule.textContent = def.shortRule;
+      top.append(name, rule);
+
+      const rows = document.createElement('div');
+      rows.className = 'codex-tier-rows';
+      for (const t of def.tiers) {
+        const row = document.createElement('div');
+        row.className = 'codex-tier-row';
+        const pip = document.createElement('span');
+        pip.className = `geo-seal-pip tier-${t.tier} is-lit`;
+        pip.textContent = t.badge;
+        const txt = document.createElement('span');
+        renderRichText(txt, `${t.name}（${t.condition}）：${t.detail}`);
+        row.append(pip, txt);
+        rows.appendChild(row);
+      }
+
+      card.append(top, rows);
+      geoGrid.appendChild(card);
     }
 
-    const elemLabel = document.createElement('div');
-    elemLabel.className = 'codex-sub-label';
-    elemLabel.textContent = '元素流派共鸣（看器灵组合）';
+    // Section 2: 6 School + 4 Role Tiered Sets
+    const setHeading = document.createElement('div');
+    setHeading.className = 'codex-group-heading codex-group-heading-spaced';
+    setHeading.innerHTML =
+      '<h3>二、六大流派 & 四大职能阶梯套装</h3><span>跨环计件：Ⅰ/Ⅱ阶计 1 件 · Ⅲ阶计 2 件（②/③/④/⑤ 递增）</span>';
 
-    const elemGrid = document.createElement('div');
-    elemGrid.className = 'codex-synergy-grid';
-    for (const kind of ELEMENTAL_SYNERGY_KINDS) {
-      elemGrid.appendChild(this.createSynergyCard(kind));
+    const schoolSub = document.createElement('div');
+    schoolSub.className = 'codex-sub-label';
+    schoolSub.textContent = '六大流派套装';
+
+    const schoolGrid = document.createElement('div');
+    schoolGrid.className = 'codex-tiered-grid';
+    for (const sid of SCHOOL_ORDER) {
+      const def = SCHOOL_SET_DEFS[sid];
+      schoolGrid.appendChild(this.createTraitSetCard(def.name, def.shortTag, def.color, def.tiers));
     }
 
-    // Section 2: Full Keyword Glossary
+    const roleSub = document.createElement('div');
+    roleSub.className = 'codex-sub-label';
+    roleSub.textContent = '四大职能套装（混搭自动触发）';
+
+    const roleGrid = document.createElement('div');
+    roleGrid.className = 'codex-tiered-grid';
+    for (const rid of ROLE_ORDER) {
+      const def = ROLE_SET_DEFS[rid];
+      roleGrid.appendChild(this.createTraitSetCard(def.name, def.shortTag, def.color, def.tiers));
+    }
+
+    // Section 3: Cross-Ring Intersections (10 Dual-Ring + 6 Grand Conjunctions)
+    const interHeading = document.createElement('div');
+    interHeading.className = 'codex-group-heading codex-group-heading-spaced';
+    interHeading.innerHTML =
+      '<h3>三、跨环交会图谱</h3><span>逆向旋转触发 [快交] · 同向旋转触发 [锁轨] · 三环对齐绽放终极法术</span>';
+
+    const twoSub = document.createElement('div');
+    twoSub.className = 'codex-sub-label';
+    twoSub.textContent = '10 组双环配对反应（100% 覆盖全部 20×20 组合）';
+
+    const twoGrid = document.createElement('div');
+    twoGrid.className = 'codex-synergy-grid';
+    for (const rid of TWO_RING_REACTION_ORDER) {
+      const def = TWO_RING_REACTIONS[rid];
+      const card = document.createElement('div');
+      card.className = 'codex-syn-card';
+      card.style.setProperty('--syn-accent', def.color);
+
+      const top = document.createElement('div');
+      top.className = 'codex-syn-top';
+      const name = document.createElement('strong');
+      name.textContent = def.name;
+      name.style.color = def.color;
+      const rule = document.createElement('span');
+      rule.className = 'codex-syn-rule';
+      renderRichText(rule, def.pairRule);
+      top.append(name, rule);
+
+      const fastLine = document.createElement('div');
+      fastLine.className = 'codex-syn-desc';
+      renderRichText(fastLine, def.fastDesc);
+
+      const lockLine = document.createElement('div');
+      lockLine.className = 'codex-syn-desc';
+      renderRichText(lockLine, def.lockDesc);
+
+      card.append(top, fastLine, lockLine);
+      twoGrid.appendChild(card);
+    }
+
+    const threeSub = document.createElement('div');
+    threeSub.className = 'codex-sub-label';
+    threeSub.textContent = '6 大三环终极法术（三环同径对齐触发）';
+
+    const threeGrid = document.createElement('div');
+    threeGrid.className = 'codex-synergy-grid';
+    for (const cid of GRAND_CONJUNCTION_ORDER) {
+      const def = GRAND_CONJUNCTIONS[cid];
+      const card = document.createElement('div');
+      card.className = 'codex-syn-card';
+      card.style.setProperty('--syn-accent', def.color);
+
+      const top = document.createElement('div');
+      top.className = 'codex-syn-top';
+      const name = document.createElement('strong');
+      name.textContent = def.name;
+      name.style.color = def.color;
+      const rule = document.createElement('span');
+      rule.className = 'codex-syn-rule';
+      renderRichText(rule, def.rule);
+      top.append(name, rule);
+
+      const desc = document.createElement('div');
+      desc.className = 'codex-syn-desc';
+      renderRichText(desc, def.description);
+
+      card.append(top, desc);
+      threeGrid.appendChild(card);
+    }
+
+    // Section 4: Full Keyword Glossary
     const glossHeading = document.createElement('div');
     glossHeading.className = 'codex-group-heading codex-group-heading-spaced';
-    glossHeading.innerHTML = '<h3>全词条说明百科</h3><span>所有彩色词条机制一句话看懂</span>';
+    glossHeading.innerHTML = '<h3>四、全词条说明百科</h3><span>所有彩色词条机制一句话看懂</span>';
 
     const glossGrid = document.createElement('div');
     glossGrid.className = 'codex-glossary-grid';
@@ -705,34 +901,61 @@ export class CodexModalController {
       glossGrid.appendChild(card);
     }
 
-    wrap.append(synHeading, geoLabel, geoGrid, elemLabel, elemGrid, glossHeading, glossGrid);
+    wrap.append(
+      geoHeading,
+      geoGrid,
+      setHeading,
+      schoolSub,
+      schoolGrid,
+      roleSub,
+      roleGrid,
+      interHeading,
+      twoSub,
+      twoGrid,
+      threeSub,
+      threeGrid,
+      glossHeading,
+      glossGrid
+    );
     body.appendChild(wrap);
   }
 
-  private createSynergyCard(kind: (typeof GEOMETRIC_SYNERGY_KINDS)[number]): HTMLElement {
-    const def = SYNERGY_DEFS[kind];
+  private createTraitSetCard(
+    name: string,
+    shortTag: string,
+    color: string,
+    tiers: readonly { tier: 2 | 3 | 4 | 5; name: string; detail: string }[]
+  ): HTMLElement {
     const card = document.createElement('div');
     card.className = 'codex-syn-card';
-    card.style.setProperty('--syn-accent', def.color);
+    card.style.setProperty('--syn-accent', color);
 
     const top = document.createElement('div');
     top.className = 'codex-syn-top';
+    const title = document.createElement('strong');
+    title.textContent = name;
+    title.style.color = color;
+    const tag = document.createElement('span');
+    tag.className = 'codex-syn-rule';
+    tag.textContent = shortTag;
+    top.append(title, tag);
 
-    const name = document.createElement('strong');
-    name.textContent = def.name;
-    name.style.color = def.color;
+    const rows = document.createElement('div');
+    rows.className = 'codex-tier-rows';
+    for (const t of tiers) {
+      const row = document.createElement('div');
+      row.className = 'codex-tier-row';
+      const bead = document.createElement('span');
+      bead.className = 'trait-bead is-lit';
+      bead.style.setProperty('--syn-color', color);
+      bead.textContent = TIER_CIRCLES[t.tier];
+      const txt = document.createElement('span');
+      renderRichText(txt, `${t.name}：${t.detail}`);
+      row.append(bead, txt);
+      rows.appendChild(row);
+    }
 
-    const rule = document.createElement('span');
-    rule.className = 'codex-syn-rule';
-    rule.textContent = def.shortRule;
-
-    top.append(name, rule);
-
-    const desc = document.createElement('div');
-    desc.className = 'codex-syn-desc';
-    renderRichText(desc, SYNERGY_CODEX_RICH_DESC[kind]);
-
-    card.append(top, desc);
+    card.append(top, rows);
     return card;
   }
 }

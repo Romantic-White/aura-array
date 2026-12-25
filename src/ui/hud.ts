@@ -2,13 +2,25 @@ import { META_UPGRADES, getMetaUpgradeCost } from '../data/metaUpgrades.ts';
 import {
   APP_VERSION,
   BOSS_WAVE_INTERVAL,
-  CATEGORY_LABELS,
   RING_CONFIGS,
   TIER_NAMES,
   TIER_NUMERALS,
 } from '../data/palette.ts';
-import { SPIRIT_MAP, getTierCooldownScale, getTierPowerScale } from '../data/spirits.ts';
-import { SYNERGY_DEFS, SYNERGY_ORDER } from '../data/synergies.ts';
+import {
+  SPIRIT_DEFS,
+  SPIRIT_MAP,
+  getSpiritSetWeight,
+  getTierCooldownScale,
+  getTierPowerScale,
+} from '../data/spirits.ts';
+import {
+  GEO_FORMATION_DEFS,
+  GEO_FORMATION_ORDER,
+  ROLE_ORDER,
+  ROLE_SET_DEFS,
+  SCHOOL_ORDER,
+  SCHOOL_SET_DEFS,
+} from '../data/synergies.ts';
 import { PASSIVE_DEFS, getWaveDef } from '../data/waves.ts';
 import { exportFormationPoster } from '../render/posterExporter.ts';
 import { getSpiritIconDataUrl } from '../render/spiritGlyphs.ts';
@@ -482,7 +494,11 @@ export class HudController {
       <span><strong>道韵永存</strong></span>
     `;
 
-    card.append(hero, statsStrip, primaryRow, secondaryRow, loopStrip);
+    const authorCredit = document.createElement('div');
+    authorCredit.className = 'title-author-credit';
+    authorCredit.textContent = 'by Romantic-White';
+
+    card.append(hero, statsStrip, primaryRow, secondaryRow, loopStrip, authorCredit);
     this.elTitleHub.appendChild(card);
   }
 
@@ -639,7 +655,7 @@ export class HudController {
       if (s.mode === 'play' && s.tutorialStep === 3 && rIdx === 0) {
         btn.classList.add('tutorial-spotlight');
       }
-      btn.dataset.tip = `点击切换${cfg.name}旋转方向`;
+      btn.dataset.tip = `点击切换${cfg.name}旋转方向（逆向触发快交爆发，同向触发锁轨集火）`;
 
       const left = document.createElement('span');
       left.textContent = `${cfg.name} (${count}/${cfg.slotCount})`;
@@ -654,215 +670,275 @@ export class HudController {
         this.sync();
       });
       this.elRingDirControls.appendChild(btn);
+
+      // Minimal relationship badge between Ring 0<->1 and Ring 1<->2
+      if (i < 2) {
+        const nextRing = s.rings[(i + 1) as RingIndex];
+        const isFast = ring.dir !== nextRing.dir;
+        const relRow = document.createElement('div');
+        relRow.className = 'ring-rel-row';
+
+        const pill = document.createElement('span');
+        pill.className = `ring-rel-pill ${isFast ? 'is-fast' : 'is-lock'}`;
+        pill.textContent = isFast
+          ? `${cfg.name}↔${RING_CONFIGS[i + 1].name} · ⚡快交`
+          : `${cfg.name}↔${RING_CONFIGS[i + 1].name} · ∞锁轨`;
+        pill.dataset.tip = isFast
+          ? `${cfg.name}与${RING_CONFIGS[i + 1].name}反向旋转：擦肩同径高频触发双环瞬交爆发（10组反应）。`
+          : `${cfg.name}与${RING_CONFIGS[i + 1].name}同向旋转：并肩对齐进入 1.5~2.4s 锁轨光桥持续集火或撑盾。`;
+
+        relRow.appendChild(pill);
+        this.elRingDirControls.appendChild(relRow);
+      }
     }
+  }
+
+  private buildTraitTooltip(
+    name: string,
+    shortTag: string,
+    tiers: readonly { tier: number; name: string; detail: string }[],
+    spiritNames: string[]
+  ): string {
+    const tierLines = tiers
+      .map((t) => `${t.tier}件·${t.name}：${t.detail.replace(/[\[\]{}]/g, '')}`)
+      .join(' | ');
+    return `${name}（${shortTag}）｜计件：Ⅰ/Ⅱ阶计1件，Ⅲ阶计2件｜成员：${spiritNames.join('、')}｜${tierLines}`;
   }
 
   private syncSynergyBadges(): void {
     const s = this.engine.state;
     const syn = s.synergy;
     const ampPct = Math.round(syn.triAmpMultiplier * 100);
-    const innerCount = s.rings[0].slots.filter((x) => x !== null).length;
-    const midCount = s.rings[1].slots.filter((x) => x !== null).length;
-    const outerCount = s.rings[2].slots.filter((x) => x !== null).length;
 
-    const midEven = [0, 2, 4].filter((i) => s.rings[1].slots[i] !== null).length;
-    const midOdd = [1, 3, 5].filter((i) => s.rings[1].slots[i] !== null).length;
-    const outerEven = [0, 2, 4, 6].filter((i) => s.rings[2].slots[i] !== null).length;
-    const outerOdd = [1, 3, 5, 7].filter((i) => s.rings[2].slots[i] !== null).length;
-    const occupiedRingKinds = (innerCount > 0 ? 1 : 0) + (midCount > 0 ? 1 : 0) + (outerCount > 0 ? 1 : 0);
+    const TIER_CIRCLES: Record<2 | 3 | 4 | 5, string> = { 2: '②', 3: '③', 4: '④', 5: '⑤' };
+    const TIER_LEVELS: Array<2 | 3 | 4 | 5> = [2, 3, 4, 5];
 
-    interface SynergyEntry {
-      kind: (typeof SYNERGY_ORDER)[number];
-      def: (typeof SYNERGY_DEFS)[(typeof SYNERGY_ORDER)[number]];
-      active: boolean;
-      oneAway: boolean;
-      status: string;
-      needHint: string;
-      benefit: string;
-      orderIdx: number;
-    }
-
-    const entries: SynergyEntry[] = SYNERGY_ORDER.map((kind, orderIdx) => {
-      const def = SYNERGY_DEFS[kind];
-      let active = false;
-      let oneAway = false;
-      let status = def.shortRule;
-      let needHint = def.shortRule;
-      let benefit = '';
-
-      switch (kind) {
-        case 'opposition':
-          active = syn.oppositions.length > 0;
-          oneAway = !active && (innerCount > 0 || midCount > 0 || outerCount > 0);
-          status = active ? `×${syn.oppositions.length} 道激光` : '180° 对角';
-          needHint = '同环对面再放 {1} 枚';
-          benefit = '双灵拉出 [激光] 切割妖潮';
-          break;
-        case 'triad':
-          active = syn.triads.length > 0;
-          oneAway = !active && (midEven === 2 || midOdd === 2);
-          status = active ? `×${syn.triads.length} 阵域` : '中环隔位3枚';
-          needHint = '中环隔位再放 {1} 枚';
-          benefit = '持续群伤并赐 [阵眼护盾]';
-          break;
-        case 'quadrant':
-          active = syn.quadrants.length > 0;
-          oneAway = !active && (innerCount === 3 || outerEven === 3 || outerOdd === 3);
-          status = active ? `×${syn.quadrants.length} 圣方` : '内环4/外环4';
-          needHint = innerCount === 3 ? '内环放满最后 {1} 枚' : '外环 {90°} 再放 {1} 枚';
-          benefit = '周期爆发 [四方震波] 清场';
-          break;
-        case 'hexagram':
-          active = syn.hexagramActive;
-          oneAway = !active && midCount === 5;
-          status = active ? '星芒齐射' : `中环 ${midCount}/6`;
-          needHint = '中环再放满 {1} 枚';
-          benefit = '六芒星阵 [齐射] [星芒飞剑]';
-          break;
-        case 'bagua':
-          active = syn.baguaActive;
-          oneAway = !active && outerCount === 7;
-          status = active ? '全阵增幅' : `外环 ${outerCount}/8`;
-          needHint = '外环再放满 {1} 枚';
-          benefit = '全阵 [提速] {+30%} · 伤害 {+28%}';
-          break;
-        case 'alignment':
-          active = syn.alignmentCount > 0;
-          oneAway = !active && occupiedRingKinds === 2;
-          status = active ? `${syn.alignmentCount} 重交汇` : '三环各有器灵';
-          needHint =
-            innerCount === 0
-              ? '内环再放 {1} 枚'
-              : midCount === 0
-                ? '中环再放 {1} 枚'
-                : '外环再放 {1} 枚';
-          benefit = '三环对齐 [齐射] 鎏金 [流星]';
-          break;
-        case 'taiji':
-          active = syn.taijiActive;
-          oneAway = !active && (syn.hasYin || syn.hasYang);
-          status = active ? (syn.taijiPhase === 'yin' ? '太阴流转' : '太阳震荡') : '阴核 + 阳核';
-          needHint = syn.hasYin ? '再上 [太极阳核]' : '再上 [太极阴核]';
-          benefit = '[阵眼] 太极交替 [牵引] 与 [震荡]';
-          break;
-        case 'sword_array':
-          active = syn.swordArrayActive;
-          oneAway = !active && (syn.swordCount === 1 || syn.attackCount === 2);
-          status = active ? `${syn.swordArrayCount} 剑齐发` : '3攻伐 / 2飞剑';
-          needHint = syn.swordCount === 1 ? '再上 {1} 枚 [青瓷飞剑]' : '再上 {1} 枚 [攻伐] 器灵';
-          benefit = '[阵眼] 定期齐发 [追踪] [飞剑]';
-          break;
-        case 'frost_thunder':
-          active = syn.frostThunderActive;
-          oneAway = !active && (syn.hasFrost || syn.hasThunder);
-          status = active ? '碎霜链雷' : '玄冰 + 紫霄';
-          needHint = syn.hasFrost ? '再上 [紫霄雷印]' : '再上 [玄冰光环]';
-          benefit = '[紫霄雷] 命中 [减速] 怪 [引爆] [链雷]';
-          break;
-        case 'flame_guard':
-          active = syn.flameGuardActive;
-          oneAway = !active && (syn.hasFire || syn.hasGuard);
-          status = active ? '烈焰回灵' : '火系 + 护体';
-          needHint = syn.hasFire ? '再上 [玄盾法印] 或 [青莲阵盘]' : '再上 [朱砂涌泉] 或 [炽焰星轮]';
-          benefit = '[护盾] 附 [流火] 且周期 [回血]';
-          break;
-      }
-
-      return { kind, def, active, oneAway, status, needHint, benefit, orderIdx };
-    });
-
-    const activeItems = entries.filter((e) => e.active);
-    const oneAwayItems = entries.filter((e) => !e.active && e.oneAway);
-    const restItems = entries.filter((e) => !e.active && !e.oneAway);
+    const activeGeoCount = GEO_FORMATION_ORDER.filter((id) => syn.geo[id].tier > 0).length;
+    const activeTraitCount =
+      SCHOOL_ORDER.filter((id) => syn.schools[id].tier >= 2).length +
+      ROLE_ORDER.filter((id) => syn.roles[id].tier >= 2).length;
 
     this.elSynergyAmpHint.textContent =
       ampPct > 100
-        ? `已激活 ${activeItems.length}/10 · 增幅 ${ampPct}%`
-        : `已激活 ${activeItems.length} / 10`;
+        ? `阵法 ${activeGeoCount}/6 · 套装 ${activeTraitCount}/10 · 增幅 ${ampPct}%`
+        : `阵法 ${activeGeoCount}/6 · 套装 ${activeTraitCount}/10`;
 
     this.elSynergyBadges.innerHTML = '';
 
-    // 1. Active synergies (prominent glowing cards at top!)
-    if (activeItems.length > 0) {
-      for (const item of activeItems) {
+    interface TraitCardData {
+      kind: 'school' | 'role';
+      id: string;
+      name: string;
+      color: string;
+      shortTag: string;
+      count: number;
+      tier: 0 | 2 | 3 | 4 | 5;
+      nextThreshold: 0 | 2 | 3 | 4 | 5 | null;
+      oneAway: boolean;
+      summary: string;
+      tooltip: string;
+      priority: number;
+    }
+
+    const traitCards: TraitCardData[] = [];
+
+    for (const sid of SCHOOL_ORDER) {
+      const def = SCHOOL_SET_DEFS[sid];
+      const st = syn.schools[sid];
+      const members = SPIRIT_DEFS.filter((d) => d.school === sid).map((d) => d.name);
+      const oneAway = st.nextThreshold !== null && st.nextThreshold - st.count === 1;
+      const activeDef = st.tier >= 2 ? def.tiers.find((t) => t.tier === st.tier) : null;
+      const nextDef = st.nextThreshold ? def.tiers.find((t) => t.tier === st.nextThreshold) : null;
+      traitCards.push({
+        kind: 'school',
+        id: sid,
+        name: def.name,
+        color: def.color,
+        shortTag: def.shortTag,
+        count: st.count,
+        tier: st.tier,
+        nextThreshold: st.nextThreshold,
+        oneAway,
+        summary: activeDef ? activeDef.summary : nextDef ? `再加 {1} 件激活：${nextDef.summary}` : def.shortTag,
+        tooltip: this.buildTraitTooltip(def.name, def.shortTag, def.tiers, members),
+        priority: (st.tier >= 2 ? 100 + st.tier * 10 : oneAway ? 50 : 0) + st.count,
+      });
+    }
+
+    for (const rid of ROLE_ORDER) {
+      const def = ROLE_SET_DEFS[rid];
+      const st = syn.roles[rid];
+      const members = SPIRIT_DEFS.filter((d) => d.role === rid).map((d) => d.name);
+      const oneAway = st.nextThreshold !== null && st.nextThreshold - st.count === 1;
+      const activeDef = st.tier >= 2 ? def.tiers.find((t) => t.tier === st.tier) : null;
+      const nextDef = st.nextThreshold ? def.tiers.find((t) => t.tier === st.nextThreshold) : null;
+      traitCards.push({
+        kind: 'role',
+        id: rid,
+        name: def.name,
+        color: def.color,
+        shortTag: def.shortTag,
+        count: st.count,
+        tier: st.tier,
+        nextThreshold: st.nextThreshold,
+        oneAway,
+        summary: activeDef ? activeDef.summary : nextDef ? `再加 {1} 件激活：${nextDef.summary}` : def.shortTag,
+        tooltip: this.buildTraitTooltip(def.name, def.shortTag, def.tiers, members),
+        priority: (st.tier >= 2 ? 92 + st.tier * 10 : oneAway ? 44 : 0) + st.count,
+      });
+    }
+
+    traitCards.sort((a, b) => b.priority - a.priority);
+
+    const activeOrNearTraits = traitCards.filter((c) => c.tier >= 2 || c.oneAway);
+    const dormantTraits = traitCards.filter((c) => c.tier === 0 && !c.oneAway);
+
+    const geoEntries = GEO_FORMATION_ORDER.map((gid) => {
+      const def = GEO_FORMATION_DEFS[gid];
+      const st = syn.geo[gid];
+      const tierLines = def.tiers
+        .map((t) => `[${t.badge}] ${t.name}（${t.condition.replace(/[\[\]{}]/g, '')}）：${t.detail.replace(/[\[\]{}]/g, '')}`)
+        .join(' | ');
+      return {
+        id: gid,
+        def,
+        state: st,
+        tooltip: `${def.name}（${def.shortRule}）｜${tierLines}`,
+      };
+    });
+
+    const activeGeos = geoEntries.filter((g) => g.state.tier > 0).sort((a, b) => b.state.tier - a.state.tier);
+    const dormantGeos = geoEntries.filter((g) => g.state.tier === 0);
+
+    // 1. Active Geometric Formations ([小] [大] [满])
+    if (activeGeos.length > 0) {
+      const grp = document.createElement('div');
+      grp.className = 'synergy-group-label';
+      grp.textContent = '已激活几何阵法';
+      this.elSynergyBadges.appendChild(grp);
+
+      for (const g of activeGeos) {
         const card = document.createElement('div');
-        card.className = 'synergy-item is-active';
-        card.style.setProperty('--syn-color', item.def.color);
-        card.dataset.tip = `${item.def.name}（${item.def.shortRule}）：${item.def.description}`;
+        card.className = `synergy-item is-active is-geo-tier-${g.state.tier}`;
+        card.style.setProperty('--syn-color', g.def.color);
+        card.dataset.tip = g.tooltip;
 
         const top = document.createElement('div');
         top.className = 'synergy-row-top';
 
         const name = document.createElement('span');
         name.className = 'synergy-name';
-        name.textContent = item.def.name;
+        name.textContent = g.def.name;
 
-        const meta = document.createElement('span');
-        meta.className = 'synergy-meta';
-        meta.dataset.synergyMeta = item.kind;
-        meta.textContent = item.status;
+        const seals = document.createElement('span');
+        seals.className = 'geo-seal-strip';
+        for (const t of g.def.tiers) {
+          const badge = document.createElement('span');
+          const lit = g.state.tier >= t.tier;
+          const current = g.state.tier === t.tier;
+          badge.className = `geo-seal-pip tier-${t.tier}${lit ? ' is-lit' : ''}${current ? ' is-current' : ''}`;
+          badge.textContent = t.badge;
+          seals.appendChild(badge);
+        }
 
-        top.append(name, meta);
+        top.append(name, seals);
 
         const sub = document.createElement('div');
         sub.className = 'synergy-sub';
-        renderRichText(sub, item.benefit);
+        sub.textContent = g.state.detail;
 
         card.append(top, sub);
         this.elSynergyBadges.appendChild(card);
       }
     }
 
-    // 2. One-step-away combos (highlighted with 「差1个」 + exact missing piece!)
-    if (oneAwayItems.length > 0) {
-      const grpLabel = document.createElement('div');
-      grpLabel.className = 'synergy-group-label';
-      grpLabel.textContent = '差 1 步即可激活';
-      this.elSynergyBadges.appendChild(grpLabel);
+    // 2. Active & 1-Step-Away Tiered Sets (② ③ ④ ⑤)
+    if (activeOrNearTraits.length > 0) {
+      const grp = document.createElement('div');
+      grp.className = 'synergy-group-label';
+      grp.textContent = '流派 · 职能套装（Ⅰ/Ⅱ阶=1件 · Ⅲ阶=2件）';
+      this.elSynergyBadges.appendChild(grp);
 
-      for (const item of oneAwayItems.slice(0, 4)) {
-        const row = document.createElement('div');
-        row.className = 'synergy-item is-one-away';
-        row.style.setProperty('--syn-color', item.def.color);
-        row.dataset.tip = `${item.def.name}（${item.def.shortRule}）：${item.def.description}`;
+      for (const item of activeOrNearTraits) {
+        const isActive = item.tier >= 2;
+        const card = document.createElement('div');
+        card.className = `synergy-item ${isActive ? 'is-active' : 'is-one-away'}${item.oneAway ? ' is-near-upgrade' : ''}`;
+        card.style.setProperty('--syn-color', item.color);
+        card.dataset.tip = item.tooltip;
 
         const top = document.createElement('div');
         top.className = 'synergy-row-top';
 
+        const leftWrap = document.createElement('span');
+        leftWrap.className = 'trait-title-wrap';
+
         const name = document.createElement('span');
         name.className = 'synergy-name';
-        name.textContent = item.def.name;
+        name.textContent = item.name;
+        name.style.color = isActive ? item.color : '';
 
-        const badge = document.createElement('span');
-        badge.className = 'synergy-need-pill';
-        badge.textContent = '差1个';
+        const countPill = document.createElement('span');
+        countPill.className = 'trait-count-pill';
+        countPill.textContent = `${item.count}`;
 
-        top.append(name, badge);
+        leftWrap.append(name, countPill);
 
-        const need = document.createElement('div');
-        need.className = 'synergy-sub';
-        renderRichText(need, item.needHint);
+        const rightWrap = document.createElement('span');
+        rightWrap.className = 'trait-beads-wrap';
 
-        row.append(top, need);
-        this.elSynergyBadges.appendChild(row);
+        if (item.oneAway && item.nextThreshold) {
+          const nearTag = document.createElement('span');
+          nearTag.className = 'synergy-need-pill';
+          nearTag.textContent = `差1升${TIER_CIRCLES[item.nextThreshold as 2 | 3 | 4 | 5]}`;
+          rightWrap.appendChild(nearTag);
+        }
+
+        const beads = document.createElement('span');
+        beads.className = 'trait-tier-beads';
+        for (const lvl of TIER_LEVELS) {
+          const bead = document.createElement('span');
+          const lit = item.count >= lvl;
+          const next = item.oneAway && item.nextThreshold === lvl;
+          bead.className = `trait-bead${lit ? ' is-lit' : ''}${next ? ' is-next' : ''}`;
+          bead.textContent = TIER_CIRCLES[lvl];
+          beads.appendChild(bead);
+        }
+        rightWrap.appendChild(beads);
+
+        top.append(leftWrap, rightWrap);
+
+        const sub = document.createElement('div');
+        sub.className = 'synergy-sub';
+        renderRichText(sub, item.summary);
+
+        card.append(top, sub);
+        this.elSynergyBadges.appendChild(card);
       }
     }
 
-    // 3. Remaining inactive combos: ultra-compact 2-column chip shelf (hover for full Xuan-paper tooltip!)
-    const compactRest = [...oneAwayItems.slice(4), ...restItems];
-    if (compactRest.length > 0) {
-      const grpLabel = document.createElement('div');
-      grpLabel.className = 'synergy-group-label';
-      grpLabel.textContent = '其他组合（悬停看条件）';
-      this.elSynergyBadges.appendChild(grpLabel);
+    // 3. Collapsed Compact Micro-Chip Shelf for Dormant Formations & Sets
+    if (dormantGeos.length > 0 || dormantTraits.length > 0) {
+      const grp = document.createElement('div');
+      grp.className = 'synergy-group-label';
+      grp.textContent = '未激活（悬停看条件）';
+      this.elSynergyBadges.appendChild(grp);
 
       const grid = document.createElement('div');
       grid.className = 'synergy-mini-grid';
-      for (const item of compactRest) {
+
+      for (const g of dormantGeos) {
+        const chip = document.createElement('span');
+        chip.className = 'synergy-mini-chip is-geo-chip';
+        chip.textContent = g.def.name;
+        chip.dataset.tip = g.tooltip;
+        grid.appendChild(chip);
+      }
+
+      for (const t of dormantTraits) {
         const chip = document.createElement('span');
         chip.className = 'synergy-mini-chip';
-        chip.textContent = item.def.name;
-        chip.dataset.tip = `${item.def.name}（${item.def.shortRule}）：${item.def.description}`;
+        chip.textContent = t.count > 0 ? `${t.name} ${t.count}/2` : t.name;
+        chip.dataset.tip = t.tooltip;
         grid.appendChild(chip);
       }
       this.elSynergyBadges.appendChild(grid);
@@ -913,7 +989,9 @@ export class HudController {
     }
 
     const def = SPIRIT_MAP[spirit.defId];
-    const cat = CATEGORY_LABELS[def.category];
+    const schoolDef = SCHOOL_SET_DEFS[def.school];
+    const roleDef = ROLE_SET_DEFS[def.role];
+    const setWeight = getSpiritSetWeight(spirit.tier);
     const power = Math.round(def.basePower * getTierPowerScale(spirit.tier));
     const cd = spirit.maxCooldown.toFixed(2);
     const upgradeCost = this.engine.getDirectUpgradeCost(spirit);
@@ -940,11 +1018,33 @@ export class HudController {
     nameEl.textContent = `${def.name} · ${TIER_NAMES[spirit.tier]}`;
     nameEl.style.color = def.visual.primary;
 
+    const tagRow = document.createElement('div');
+    tagRow.className = 'dual-trait-row';
+
+    const schoolPill = document.createElement('span');
+    schoolPill.className = 'mini-trait-pill';
+    schoolPill.textContent = schoolDef.name;
+    schoolPill.style.color = schoolDef.color;
+    schoolPill.style.borderColor = `${schoolDef.color}66`;
+
+    const rolePill = document.createElement('span');
+    rolePill.className = 'mini-trait-pill';
+    rolePill.textContent = roleDef.name;
+    rolePill.style.color = roleDef.color;
+    rolePill.style.borderColor = `${roleDef.color}66`;
+
+    const weightPill = document.createElement('span');
+    weightPill.className = 'mini-weight-pill';
+    weightPill.textContent = `计 ${setWeight} 件`;
+    weightPill.dataset.tip = '套装计件规则：Ⅰ/Ⅱ阶 计 1 件，Ⅲ阶仙器 计 2 件';
+
+    tagRow.append(schoolPill, rolePill, weightPill);
+
     const subEl = document.createElement('div');
     subEl.className = 'inspector-sub';
-    renderRichText(subEl, `${cat.name} · ${def.shortRole}`);
+    renderRichText(subEl, def.shortRole);
 
-    headText.append(nameEl, subEl);
+    headText.append(nameEl, tagRow, subEl);
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
@@ -1115,8 +1215,10 @@ export class HudController {
     const s = this.engine.state;
     const syn = s.synergy;
     const def = SPIRIT_MAP[defId];
+    const weight = getSpiritSetWeight(tier);
+    const TIER_CIRCLES: Record<2 | 3 | 4 | 5, string> = { 2: '②', 3: '③', 4: '④', 5: '⑤' };
 
-    // Check if buying immediately completes a 3-of-a-kind merge!
+    // 1. Completing a 3-of-a-kind merge is always highest priority
     let sameCount = 0;
     for (const r of s.rings) {
       for (const sp of r.slots) if (sp && sp.defId === defId && sp.tier === tier) sameCount += 1;
@@ -1126,23 +1228,26 @@ export class HudController {
     }
     if (sameCount >= 2 && tier < 3) return '✦ 凑三合一升阶';
 
-    if ((defId === 'frost_halo' && syn.hasThunder && !syn.frostThunderActive) ||
-        (defId === 'violet_thunder' && syn.hasFrost && !syn.frostThunderActive)) {
-      return '✦ 激活冰雷交织';
+    // 2. Check if adding this spirit crosses a School set threshold (2 / 3 / 4 / 5)
+    const schoolState = syn.schools[def.school];
+    if (schoolState.nextThreshold && schoolState.count + weight >= schoolState.nextThreshold) {
+      const sDef = SCHOOL_SET_DEFS[def.school];
+      const nextCircle = TIER_CIRCLES[schoolState.nextThreshold as 2 | 3 | 4 | 5];
+      return schoolState.tier === 0
+        ? `✦ 激活${sDef.name} ${nextCircle}`
+        : `✦ 升${sDef.name} ${nextCircle}`;
     }
-    if ((defId === 'taiji_yin' && syn.hasYang && !syn.taijiActive) ||
-        (defId === 'taiji_yang' && syn.hasYin && !syn.taijiActive)) {
-      return '✦ 激活阴阳合璧';
+
+    // 3. Check if adding this spirit crosses a Role set threshold (2 / 3 / 4 / 5)
+    const roleState = syn.roles[def.role];
+    if (roleState.nextThreshold && roleState.count + weight >= roleState.nextThreshold) {
+      const rDef = ROLE_SET_DEFS[def.role];
+      const nextCircle = TIER_CIRCLES[roleState.nextThreshold as 2 | 3 | 4 | 5];
+      return roleState.tier === 0
+        ? `✦ 激活${rDef.name} ${nextCircle}`
+        : `✦ 升${rDef.name} ${nextCircle}`;
     }
-    if (((defId === 'flame_wheel' || defId === 'cinnabar_spring') && syn.hasGuard && !syn.flameGuardActive) ||
-        ((defId === 'aegis_seal' || defId === 'lotus_plate') && syn.hasFire && !syn.flameGuardActive)) {
-      return '✦ 激活流火护天';
-    }
-    if (!syn.swordArrayActive &&
-        ((defId === 'celadon_sword' && syn.swordCount === 1) ||
-         (def.category === 'attack' && syn.attackCount === 2))) {
-      return '✦ 激活万剑归宗';
-    }
+
     return null;
   }
 
@@ -1178,8 +1283,10 @@ export class HudController {
         btn.classList.add('tutorial-spotlight');
         highlightedShop = true;
       }
+      const schoolDef = SCHOOL_SET_DEFS[def.school];
+      const roleDef = ROLE_SET_DEFS[def.role];
       const nextUpgCost = Math.ceil(def.cost * (offer.tier === 1 ? 3.0 : 6.5));
-      btn.dataset.tip = `${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${CATEGORY_LABELS[def.category].name}）：${def.description} 招募花费 {${offer.cost}} [灵石]；凑 {3} 同名免费 [三合一] 更省钱（还返 {+1} 石），或花费 {${nextUpgCost}} [灵石] 直接升阶。`;
+      btn.dataset.tip = `${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${schoolDef.name}·${roleDef.name}）：${def.description} 招募花费 ${offer.cost} 灵石；套装计 ${getSpiritSetWeight(offer.tier)} 件（Ⅲ阶计 2 件）；凑 3 同名免费三合一返 +1 石，或花 ${nextUpgCost} 灵石直升。`;
 
       const img = document.createElement('img');
       img.src = getSpiritIconDataUrl(offer.defId, offer.tier);
@@ -1195,14 +1302,28 @@ export class HudController {
       name.className = 'shop-card-name';
       name.textContent = offer.purchased ? '已招募' : def.name;
 
-      const cat = CATEGORY_LABELS[def.category];
       topLine.appendChild(name);
       if (!offer.purchased) {
-        const tag = document.createElement('span');
-        tag.className = 'shop-card-cat';
-        tag.textContent = offer.tier >= 2 ? '二阶' : cat.name === '护体增幅' ? '护体' : cat.name;
-        tag.style.color = offer.tier >= 2 ? '#8c5a10' : cat.color;
-        topLine.appendChild(tag);
+        const schoolTag = document.createElement('span');
+        schoolTag.className = 'mini-trait-pill';
+        schoolTag.textContent = schoolDef.name;
+        schoolTag.style.color = schoolDef.color;
+        schoolTag.style.borderColor = `${schoolDef.color}66`;
+
+        const roleTag = document.createElement('span');
+        roleTag.className = 'mini-trait-pill';
+        roleTag.textContent = roleDef.name;
+        roleTag.style.color = roleDef.color;
+        roleTag.style.borderColor = `${roleDef.color}66`;
+
+        topLine.append(schoolTag, roleTag);
+        if (offer.tier >= 2) {
+          const t2Tag = document.createElement('span');
+          t2Tag.className = 'shop-card-cat';
+          t2Tag.textContent = '二阶';
+          t2Tag.style.color = '#8c5a10';
+          topLine.appendChild(t2Tag);
+        }
       }
 
       const roleLine = document.createElement('div');

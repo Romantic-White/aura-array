@@ -237,4 +237,88 @@ export class AudioSynth {
       this.pluck(ctx, PENTATONIC_HZ[n], i * 0.055, 0.52, 0.1, 1.3);
     });
   }
+
+  playRingFlip(dir: 1 | -1): void {
+    if (!this.throttle('ringFlip', 85)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const notes = dir === 1 ? [5, 7, 8] : [8, 7, 5];
+    notes.forEach((n, i) => {
+      this.pluck(ctx, PENTATONIC_HZ[n], i * 0.036, 0.24, 0.058, 1.05);
+    });
+  }
+
+  playTwoRingIntersection(family: string): void {
+    if (!this.throttle('twoRingCross', 190)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    if (family === 'frost_thunder_arc' || family === 'thunder_sword_arc') {
+      this.pluck(ctx, PENTATONIC_HZ[8], 0, 0.36, 0.062, 1.35);
+      this.pluck(ctx, PENTATONIC_HZ[10], 0.035, 0.42, 0.055, 1.45);
+      return;
+    }
+    if (
+      family === 'flame_sword_wave' ||
+      family === 'frost_flame_steam' ||
+      family === 'starfire_barrage'
+    ) {
+      this.pluck(ctx, PENTATONIC_HZ[6], 0, 0.4, 0.068, 1.15);
+      this.pluck(ctx, PENTATONIC_HZ[9], 0.04, 0.38, 0.056, 1.25);
+      return;
+    }
+    if (family === 'taiji_shockwave' || family === 'pivot_amp_surge' || family === 'twin_echo') {
+      this.pluck(ctx, PENTATONIC_HZ[5], 0, 0.44, 0.06, 1.0);
+      this.pluck(ctx, PENTATONIC_HZ[8], 0.032, 0.48, 0.058, 1.3);
+      return;
+    }
+    // Guard / wood / default jade chime
+    this.pluck(ctx, PENTATONIC_HZ[5], 0, 0.35, 0.06, 1.1);
+    this.pluck(ctx, PENTATONIC_HZ[7], 0.038, 0.38, 0.052, 1.2);
+  }
+
+  playGrandConjunction(kind: string): void {
+    if (!this.throttle('grandConjunction', 360)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    if (kind === 'taiji_annihilation') {
+      this.gong(ctx, 164.81, 0.9, 0.11);
+      [5, 8, 10].forEach((n, i) => {
+        this.pluck(ctx, PENTATONIC_HZ[n], i * 0.05, 0.72, 0.075, 1.35);
+      });
+      return;
+    }
+    if (kind === 'frost_thunder_tribulation') {
+      this.gong(ctx, 196.0, 0.72, 0.095);
+      [7, 9, 11].forEach((n, i) => {
+        this.pluck(ctx, PENTATONIC_HZ[n], i * 0.042, 0.65, 0.075, 1.5);
+      });
+      return;
+    }
+    if (kind === 'myriad_swords_pierce') {
+      [6, 8, 10, 11].forEach((n, i) => {
+        this.pluck(ctx, PENTATONIC_HZ[n], i * 0.038, 0.62, 0.072, 1.45);
+      });
+      return;
+    }
+    if (kind === 'crimson_meteor_fall') {
+      this.gong(ctx, 146.83, 0.85, 0.115);
+      [5, 7, 9].forEach((n, i) => {
+        this.pluck(ctx, PENTATONIC_HZ[n], i * 0.048, 0.66, 0.072, 1.2);
+      });
+      return;
+    }
+    if (kind === 'golden_bell_bastion') {
+      this.gong(ctx, 196.0, 1.1, 0.125);
+      this.pluck(ctx, PENTATONIC_HZ[5], 0.04, 0.78, 0.075, 1.2);
+      this.pluck(ctx, PENTATONIC_HZ[8], 0.09, 0.82, 0.072, 1.3);
+      return;
+    }
+    // triad_celestial_beam & fallback
+    this.gong(ctx, 174.61, 0.78, 0.1);
+    [5, 7, 8, 10].forEach((n, i) => {
+      this.pluck(ctx, PENTATONIC_HZ[n], i * 0.042, 0.7, 0.072, 1.35);
+    });
+  }
 }
