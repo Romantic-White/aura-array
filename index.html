@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>器灵布阵 · Aura Array</title>
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- Top Bar -->
+      <header class="top-bar">
+        <div class="top-left">
+          <div class="brand-group">
+            <span class="brand-seal" aria-hidden="true">阵</span>
+            <span class="brand-title">器灵布阵</span>
+            <span class="brand-version" id="app-version-badge">v0.1.0</span>
+          </div>
+          <div class="mode-switch" role="tablist" aria-label="玩法模式">
+            <button type="button" class="mode-btn is-active" id="btn-mode-play">实战演阵</button>
+            <button type="button" class="mode-btn" id="btn-mode-gallery">阵图图鉴</button>
+          </div>
+        </div>
+
+        <div class="top-center" id="top-status-bar">
+          <div class="stat-pill stat-wave">
+            <span class="stat-label">波次</span>
+            <strong id="hud-wave-text">1 / 15</strong>
+            <span class="stat-sub" id="hud-wave-title">初墨试阵</span>
+          </div>
+          <div class="stat-pill stat-hp">
+            <span class="stat-label">阵眼</span>
+            <strong id="hud-hp-text">120 / 120</strong>
+          </div>
+          <div class="stat-pill stat-essence">
+            <span class="stat-label">灵石</span>
+            <strong id="hud-essence-text">10</strong>
+          </div>
+        </div>
+
+        <div class="top-center is-hidden" id="top-gallery-banner">
+          <strong id="hud-gallery-name">能量涌泉 · 流星雨</strong>
+          <span class="stat-sub" id="hud-gallery-sub">三环交汇 · 朱砂鎏金齐射</span>
+        </div>
+
+        <div class="top-right">
+          <button type="button" class="icon-btn" id="btn-speed" title="切换演阵倍速 (快捷键 1/2)">1×</button>
+          <button type="button" class="icon-btn" id="btn-pause" title="暂停或继续 (快捷键 Space)">暂停</button>
+          <button type="button" class="icon-btn" id="btn-mute" title="开关音效 (快捷键 M)">清音</button>
+          <button type="button" class="icon-btn btn-accent-gold" id="btn-export" title="导出当前阵图高清宣纸海报 PNG">导出海报</button>
+          <button type="button" class="icon-btn" id="btn-help" title="查看阵法与共鸣说明">要诀</button>
+          <button type="button" class="icon-btn" id="btn-restart" title="重新开始一局">重开</button>
+        </div>
+      </header>
+
+      <!-- Main Stage -->
+      <main class="stage-wrap">
+        <canvas id="game-canvas" class="game-canvas"></canvas>
+
+        <!-- Left Floating Panel: Ring Controls + Synergies + Passives -->
+        <aside class="side-panel side-left">
+          <section class="paper-card">
+            <div class="card-heading">
+              <span>三环转向</span>
+              <span class="card-hint">调速寻交汇</span>
+            </div>
+            <div class="ring-dir-list" id="ring-dir-controls"></div>
+          </section>
+
+          <section class="paper-card">
+            <div class="card-heading">
+              <span>几何共鸣</span>
+              <span class="card-hint" id="synergy-amp-hint">基础 100%</span>
+            </div>
+            <div class="synergy-list" id="synergy-badges"></div>
+          </section>
+
+          <section class="paper-card is-hidden" id="passives-card">
+            <div class="card-heading">
+              <span>阵道真言</span>
+            </div>
+            <div class="passive-list" id="passive-tags"></div>
+          </section>
+        </aside>
+
+        <!-- Right Floating Panel: Spirit Inspector -->
+        <aside class="side-panel side-right">
+          <section class="paper-card inspector-card is-hidden" id="inspector-card"></section>
+        </aside>
+      </main>
+
+      <!-- Bottom Dock: Play Mode -->
+      <footer class="bottom-dock" id="play-dock">
+        <div class="dock-section dock-bench">
+          <div class="dock-header">
+            <span class="dock-title">器灵囊</span>
+            <span class="dock-tip" id="bench-tip">拖拽或点选落子 · 同名三合一升阶</span>
+          </div>
+          <div class="bench-grid" id="bench-slots"></div>
+        </div>
+
+        <div class="dock-section dock-shop">
+          <div class="dock-header">
+            <span class="dock-title">招募器灵</span>
+            <div class="dock-actions-inline">
+              <button type="button" class="mini-btn" id="btn-merge">三合一升阶</button>
+              <button type="button" class="mini-btn" id="btn-automerge">自动升阶：关</button>
+              <button type="button" class="mini-btn" id="btn-reroll">换一批 (-2)</button>
+            </div>
+          </div>
+          <div class="shop-row" id="shop-offers"></div>
+        </div>
+
+        <div class="dock-section dock-cta">
+          <button type="button" class="primary-cta" id="btn-start-wave">开启演阵</button>
+          <div class="cta-sub" id="cta-sub-text">布阵期 · 随时调位与转向</div>
+        </div>
+      </footer>
+
+      <!-- Bottom Dock: Gallery Showcase Mode -->
+      <footer class="bottom-dock gallery-dock is-hidden" id="gallery-dock">
+        <div class="gallery-presets" id="gallery-presets"></div>
+        <div class="gallery-controls">
+          <button type="button" class="mini-btn" id="btn-gallery-targets">演武靶标：开</button>
+          <button type="button" class="primary-cta cta-compact" id="btn-gallery-export">导出阵图 PNG</button>
+        </div>
+      </footer>
+
+      <!-- Modal Backdrop -->
+      <div class="modal-backdrop is-hidden" id="modal-backdrop">
+        <div class="modal-panel" id="modal-content"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

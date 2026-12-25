@@ -1,0 +1,1964 @@
+import { AudioSynth } from '../audio/synth.ts';
+import { GALLERY_PRESETS } from '../data/gallery.ts';
+import {
+  BENCH_SIZE,
+  CORE_RADIUS,
+  MAX_STANDARD_WAVE,
+  PALETTE,
+  RING_CONFIGS,
+  WORLD_RADIUS,
+} from '../data/palette.ts';
+import {
+  SPIRIT_DEFS,
+  SPIRIT_MAP,
+  getTierCooldownScale,
+  getTierPowerScale,
+} from '../data/spirits.ts';
+import { ENEMY_DEFS, PASSIVE_DEFS, PASSIVE_LIST, getWaveDef } from '../data/waves.ts';
+import type {
+  DraftOption,
+  EnemyEntity,
+  EnemyKind,
+  GameMode,
+  GameState,
+  MergeCandidate,
+  PassiveId,
+  ProjectileEntity,
+  RingDirection,
+  RingIndex,
+  ShopOffer,
+  SlotRef,
+  SpiritId,
+  SpiritInstance,
+  SpiritTier,
+} from '../types/game.ts';
+import {
+  TAU,
+  computeSlotHaste,
+  distancePointToSegment,
+  evaluateSynergies,
+  getRingRadius,
+  getSlotPosition,
+  isPointInTriangle,
+} from './synergy.ts';
+
+let uidSeq = 1;
+function nextUid(prefix: string): string {
+  uidSeq += 1;
+  return `${prefix}_${uidSeq}`;
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function pickRandom<T>(arr: readonly T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+export class AuraArrayEngine {
+  readonly state: GameState;
+  readonly audio: AudioSynth;
+
+  constructor(audio: AudioSynth) {
+    this.audio = audio;
+    this.state = this.createInitialState();
+    this.setupNewRun();
+  }
+
+  private createInitialState(): GameState {
+    return {
+      mode: 'play',
+      phase: 'prep',
+      wave: 1,
+      endless: false,
+      speedMultiplier: 1,
+      paused: false,
+      autoMerge: false,
+      galleryTargets: true,
+      activeGalleryId: GALLERY_PRESETS[0].id,
+
+      coreHp: 120,
+      coreMaxHp: 120,
+      coreShield: 0,
+      coreHitFlash: 0,
+      coreHealFlash: 0,
+
+      essence: 12,
+      rerollCost: 2,
+      totalKills: 0,
+      totalAlignments: 0,
+      totalMerges: 0,
+      time: 0,
+      waveElapsed: 0,
+
+      rings: [
+        { index: 0, angle: -Math.PI / 2, dir: RING_CONFIGS[0].defaultDir, slots: Array(4).fill(null) },
+        { index: 1, angle: -Math.PI / 2, dir: RING_CONFIGS[1].defaultDir, slots: Array(6).fill(null) },
+        { index: 2, angle: -Math.PI / 2, dir: RING_CONFIGS[2].defaultDir, slots: Array(8).fill(null) },
+      ],
+      bench: Array(BENCH_SIZE).fill(null),
+      shop: [],
+      passives: {},
+      draftOptions: [],
+
+      selectedSlot: null,
+      hoveredSlot: null,
+
+      enemies: [],
+      projectiles: [],
+      bolts: [],
+      ripples: [],
+      shieldArcs: [],
+      particles: [],
+      callouts: [],
+
+      synergy: {
+        oppositions: [],
+        triads: [],
+        taijiActive: false,
+        taijiPhase: 'yin',
+        taijiTimer: 2.2,
+        taijiPower: 0,
+        alignmentCount: 0,
+        alignmentPreviews: [],
+        alignmentRays: [],
+        triAmpMultiplier: 1,
+      },
+
+      pendingSpawns: [],
+      waveTotalEnemies: 0,
+      waveSpawnedEnemies: 0,
+      waveDefeatedEnemies: 0,
+
+      alignmentCooldowns: new Map(),
+      triadPulseTimer: 1.3,
+      oppositionTickTimer: 0.16,
+      gallerySpawnTimer: 0.6,
+
+      uiVersion: 1,
+    };
+  }
+
+  private bumpUi(): void {
+    this.state.uiVersion += 1;
+  }
+
+  createSpirit(defId: SpiritId, tier: SpiritTier = 1): SpiritInstance {
+    const def = SPIRIT_MAP[defId];
+    const maxCd = def.cooldown * getTierCooldownScale(tier);
+    return {
+      uid: nextUid('sp'),
+      defId,
+      tier,
+      cooldown: Math.random() * 0.35 * maxCd,
+      maxCooldown: maxCd,
+      castFlash: 0,
+      phaseOffset: Math.random() * TAU,
+      totalDamage: 0,
+    };
+  }
+
+  setupNewRun(): void {
+    const s = this.state;
+    s.mode = 'play';
+    s.phase = 'prep';
+    s.wave = 1;
+    s.endless = false;
+    s.paused = false;
+    s.coreMaxHp = 120;
+    s.coreHp = 120;
+    s.coreShield = 0;
+    s.coreHitFlash = 0;
+    s.coreHealFlash = 0;
+    s.essence = 10;
+    s.rerollCost = 2;
+    s.totalKills = 0;
+    s.totalAlignments = 0;
+    s.totalMerges = 0;
+    s.waveElapsed = 0;
+    s.passives = {};
+    s.draftOptions = [];
+    s.selectedSlot = null;
+    s.hoveredSlot = null;
+
+    this.clearCombatEntities();
+
+    s.rings[0] = {
+      index: 0,
+      angle: -Math.PI / 2,
+      dir: RING_CONFIGS[0].defaultDir,
+      slots: Array(4).fill(null),
+    };
+    s.rings[1] = {
+      index: 1,
+      angle: -Math.PI / 2,
+      dir: RING_CONFIGS[1].defaultDir,
+      slots: Array(6).fill(null),
+    };
+    s.rings[2] = {
+      index: 2,
+      angle: -Math.PI / 2,
+      dir: RING_CONFIGS[2].defaultDir,
+      slots: Array(8).fill(null),
+    };
+    s.bench = Array(BENCH_SIZE).fill(null);
+
+    // Give a balanced, immediately satisfying starter formation so player sees synergy right away
+    s.rings[0].slots[0] = this.createSpirit('celadon_sword', 1);
+    s.rings[1].slots[0] = this.createSpirit('cinnabar_spring', 1);
+    s.rings[2].slots[0] = this.createSpirit('frost_halo', 1);
+    s.bench[0] = this.createSpirit('celadon_sword', 1);
+
+    this.refreshShopOffers(false);
+    evaluateSynergies(s);
+    this.syncShieldArcs();
+    this.bumpUi();
+  }
+
+  private clearCombatEntities(): void {
+    const s = this.state;
+    s.enemies = [];
+    s.projectiles = [];
+    s.bolts = [];
+    s.ripples = [];
+    s.particles = [];
+    s.callouts = [];
+    s.pendingSpawns = [];
+    s.synergy.alignmentRays = [];
+    s.alignmentCooldowns.clear();
+    s.waveTotalEnemies = 0;
+    s.waveSpawnedEnemies = 0;
+    s.waveDefeatedEnemies = 0;
+  }
+
+  setMode(mode: GameMode): void {
+    if (this.state.mode === mode) return;
+    this.audio.playClick();
+    if (mode === 'gallery') {
+      this.state.mode = 'gallery';
+      this.loadGalleryPreset(this.state.activeGalleryId);
+    } else {
+      this.setupNewRun();
+    }
+  }
+
+  loadGalleryPreset(presetId: string): void {
+    const preset = GALLERY_PRESETS.find((p) => p.id === presetId) ?? GALLERY_PRESETS[0];
+    const s = this.state;
+    s.mode = 'gallery';
+    s.phase = 'combat';
+    s.paused = false;
+    s.activeGalleryId = preset.id;
+    s.selectedSlot = null;
+    s.coreHp = s.coreMaxHp;
+    s.coreShield = 40;
+    this.clearCombatEntities();
+
+    s.rings[0] = { index: 0, angle: -Math.PI / 2, dir: preset.ringDirs[0], slots: Array(4).fill(null) };
+    s.rings[1] = { index: 1, angle: -Math.PI / 2, dir: preset.ringDirs[1], slots: Array(6).fill(null) };
+    s.rings[2] = { index: 2, angle: -Math.PI / 2, dir: preset.ringDirs[2], slots: Array(8).fill(null) };
+    s.bench = Array(BENCH_SIZE).fill(null);
+
+    for (const p of preset.placements) {
+      const ring = s.rings[p.ring];
+      if (p.slot >= 0 && p.slot < ring.slots.length) {
+        ring.slots[p.slot] = this.createSpirit(p.defId, p.tier);
+      }
+    }
+
+    evaluateSynergies(s);
+    this.syncShieldArcs();
+    s.gallerySpawnTimer = 0.25;
+    this.bumpUi();
+  }
+
+  toggleGalleryTargets(): void {
+    this.state.galleryTargets = !this.state.galleryTargets;
+    if (!this.state.galleryTargets) {
+      this.state.enemies = [];
+    }
+    this.audio.playClick();
+    this.bumpUi();
+  }
+
+  toggleRingDirection(ringIndex: RingIndex): void {
+    const ring = this.state.rings[ringIndex];
+    ring.dir = (ring.dir === 1 ? -1 : 1) as RingDirection;
+    this.audio.playSwap();
+    this.bumpUi();
+  }
+
+  toggleSpeed(): void {
+    this.state.speedMultiplier = this.state.speedMultiplier === 1 ? 2 : 1;
+    this.audio.playClick();
+    this.bumpUi();
+  }
+
+  togglePause(): void {
+    this.state.paused = !this.state.paused;
+    this.audio.playClick();
+    this.bumpUi();
+  }
+
+  toggleAutoMerge(): void {
+    this.state.autoMerge = !this.state.autoMerge;
+    this.audio.playClick();
+    if (this.state.autoMerge) {
+      this.performAllMerges();
+    }
+    this.bumpUi();
+  }
+
+  getSlotContent(ref: SlotRef): SpiritInstance | null {
+    if (ref.kind === 'bench') {
+      return this.state.bench[ref.index] ?? null;
+    }
+    return this.state.rings[ref.ring].slots[ref.slot] ?? null;
+  }
+
+  private setSlotContent(ref: SlotRef, spirit: SpiritInstance | null): void {
+    if (ref.kind === 'bench') {
+      this.state.bench[ref.index] = spirit;
+    } else {
+      this.state.rings[ref.ring].slots[ref.slot] = spirit;
+    }
+  }
+
+  canEditFormation(): boolean {
+    return this.state.mode === 'play' && this.state.phase === 'prep';
+  }
+
+  selectOrMoveSlot(target: SlotRef): boolean {
+    const s = this.state;
+    const targetSpirit = this.getSlotContent(target);
+
+    if (!this.canEditFormation()) {
+      // Outside prep phase, clicking inspects the spirit
+      s.selectedSlot = targetSpirit ? target : null;
+      this.bumpUi();
+      return false;
+    }
+
+    if (!s.selectedSlot) {
+      if (targetSpirit) {
+        s.selectedSlot = target;
+        this.audio.playClick();
+        this.bumpUi();
+        return true;
+      }
+      return false;
+    }
+
+    if (this.sameSlot(s.selectedSlot, target)) {
+      s.selectedSlot = null;
+      this.bumpUi();
+      return false;
+    }
+
+    const moved = this.moveOrSwapSlots(s.selectedSlot, target);
+    s.selectedSlot = null;
+    this.bumpUi();
+    return moved;
+  }
+
+  moveOrSwapSlots(from: SlotRef, to: SlotRef): boolean {
+    if (!this.canEditFormation()) return false;
+    if (this.sameSlot(from, to)) return false;
+
+    const src = this.getSlotContent(from);
+    if (!src) return false;
+    const dst = this.getSlotContent(to);
+
+    this.setSlotContent(to, src);
+    this.setSlotContent(from, dst);
+
+    if (to.kind === 'ring') {
+      this.audio.playPlace(to.ring);
+      const pos = getSlotPosition(this.state.rings[to.ring], to.slot);
+      this.spawnBurstParticles(pos.x, pos.y, SPIRIT_MAP[src.defId].visual.primary, 10);
+    } else {
+      this.audio.playSwap();
+    }
+
+    evaluateSynergies(this.state);
+    this.syncShieldArcs();
+    if (this.state.autoMerge) {
+      this.performAllMerges();
+    }
+    this.bumpUi();
+    return true;
+  }
+
+  sellSpiritAt(ref: SlotRef): boolean {
+    if (!this.canEditFormation()) return false;
+    const spirit = this.getSlotContent(ref);
+    if (!spirit) return false;
+
+    // Prevent selling the very last spirit on board + bench
+    const totalCount = this.countAllSpirits();
+    if (totalCount <= 1) return false;
+
+    const def = SPIRIT_MAP[spirit.defId];
+    const refund = Math.max(2, Math.round(def.cost * (spirit.tier === 1 ? 0.6 : spirit.tier === 2 ? 1.5 : 3.2)));
+    this.setSlotContent(ref, null);
+    this.state.essence += refund;
+    if (this.state.selectedSlot && this.sameSlot(this.state.selectedSlot, ref)) {
+      this.state.selectedSlot = null;
+    }
+    this.audio.playSwap();
+    evaluateSynergies(this.state);
+    this.syncShieldArcs();
+    this.bumpUi();
+    return true;
+  }
+
+  sameSlot(a: SlotRef, b: SlotRef): boolean {
+    if (a.kind !== b.kind) return false;
+    if (a.kind === 'bench' && b.kind === 'bench') return a.index === b.index;
+    if (a.kind === 'ring' && b.kind === 'ring') return a.ring === b.ring && a.slot === b.slot;
+    return false;
+  }
+
+  countAllSpirits(): number {
+    let count = 0;
+    for (const r of this.state.rings) {
+      for (const sp of r.slots) if (sp) count += 1;
+    }
+    for (const sp of this.state.bench) if (sp) count += 1;
+    return count;
+  }
+
+  countBoardSpirits(): number {
+    let count = 0;
+    for (const r of this.state.rings) {
+      for (const sp of r.slots) if (sp) count += 1;
+    }
+    return count;
+  }
+
+  findEmptyBenchIndex(): number {
+    return this.state.bench.findIndex((s) => s === null);
+  }
+
+  addSpiritToBenchOrRing(defId: SpiritId, tier: SpiritTier = 1): SlotRef | null {
+    const emptyBench = this.findEmptyBenchIndex();
+    if (emptyBench !== -1) {
+      this.state.bench[emptyBench] = this.createSpirit(defId, tier);
+      if (this.state.autoMerge) this.performAllMerges();
+      this.bumpUi();
+      return { kind: 'bench', index: emptyBench };
+    }
+    // Fallback to an open ring slot
+    for (const ring of this.state.rings) {
+      const idx = ring.slots.findIndex((s) => s === null);
+      if (idx !== -1) {
+        ring.slots[idx] = this.createSpirit(defId, tier);
+        evaluateSynergies(this.state);
+        this.syncShieldArcs();
+        if (this.state.autoMerge) this.performAllMerges();
+        this.bumpUi();
+        return { kind: 'ring', ring: ring.index, slot: idx };
+      }
+    }
+    return null;
+  }
+
+  findMergeCandidates(): MergeCandidate[] {
+    const groups = new Map<string, { defId: SpiritId; tier: SpiritTier; locations: SlotRef[] }>();
+
+    // Prefer keeping ring placements first so merged unit stays on board!
+    for (const ring of this.state.rings) {
+      ring.slots.forEach((sp, slot) => {
+        if (!sp || sp.tier >= 3) return;
+        const key = `${sp.defId}:${sp.tier}`;
+        const entry = groups.get(key) ?? { defId: sp.defId, tier: sp.tier, locations: [] };
+        entry.locations.push({ kind: 'ring', ring: ring.index, slot });
+        groups.set(key, entry);
+      });
+    }
+    this.state.bench.forEach((sp, index) => {
+      if (!sp || sp.tier >= 3) return;
+      const key = `${sp.defId}:${sp.tier}`;
+      const entry = groups.get(key) ?? { defId: sp.defId, tier: sp.tier, locations: [] };
+      entry.locations.push({ kind: 'bench', index });
+      groups.set(key, entry);
+    });
+
+    const result: MergeCandidate[] = [];
+    for (const g of groups.values()) {
+      if (g.locations.length >= 3) {
+        result.push({
+          defId: g.defId,
+          tier: g.tier,
+          locations: g.locations.slice(0, 3),
+        });
+      }
+    }
+    return result;
+  }
+
+  performAllMerges(): number {
+    if (this.state.mode !== 'play') return 0;
+    let mergedCount = 0;
+    while (true) {
+      const candidates = this.findMergeCandidates();
+      if (candidates.length === 0) break;
+      const c = candidates[0];
+      const keepRef = c.locations[0];
+      const consumeA = c.locations[1];
+      const consumeB = c.locations[2];
+      const nextTier = (c.tier + 1) as 2 | 3;
+
+      const upgraded = this.createSpirit(c.defId, nextTier);
+      upgraded.castFlash = 1.0;
+
+      this.setSlotContent(keepRef, upgraded);
+      this.setSlotContent(consumeA, null);
+      this.setSlotContent(consumeB, null);
+
+      this.state.totalMerges += 1;
+      mergedCount += 1;
+      this.audio.playMerge(nextTier);
+
+      if (keepRef.kind === 'ring') {
+        const pos = getSlotPosition(this.state.rings[keepRef.ring], keepRef.slot);
+        const color = SPIRIT_MAP[c.defId].visual.primary;
+        this.state.ripples.push({
+          x: pos.x,
+          y: pos.y,
+          radius: 10,
+          maxRadius: 72,
+          color,
+          life: 0.7,
+          maxLife: 0.7,
+          style: 'merge',
+        });
+        this.spawnBurstParticles(pos.x, pos.y, PALETTE.gold, 22);
+        this.state.callouts.push({
+          x: pos.x,
+          y: pos.y - 16,
+          vy: -32,
+          text: `${SPIRIT_MAP[c.defId].name} 升至${nextTier}阶`,
+          color: PALETTE.gold,
+          life: 1.35,
+          maxLife: 1.35,
+          size: 13,
+        });
+      }
+    }
+    if (mergedCount > 0) {
+      evaluateSynergies(this.state);
+      this.syncShieldArcs();
+      this.bumpUi();
+    }
+    return mergedCount;
+  }
+
+  refreshShopOffers(chargeCost: boolean): boolean {
+    const s = this.state;
+    const cost = Math.max(1, s.rerollCost - (s.passives.essence_flow ?? 0));
+    if (chargeCost) {
+      if (!this.canEditFormation() || s.essence < cost) return false;
+      s.essence -= cost;
+      this.audio.playSwap();
+    }
+    const offers: ShopOffer[] = [];
+    const pool = [...SPIRIT_DEFS];
+    for (let i = 0; i < 3; i++) {
+      const idx = Math.floor(Math.random() * pool.length);
+      const def = pool.splice(idx, 1)[0] ?? pickRandom(SPIRIT_DEFS);
+      offers.push({
+        id: nextUid('shop'),
+        defId: def.id,
+        cost: def.cost,
+        purchased: false,
+      });
+    }
+    s.shop = offers;
+    this.bumpUi();
+    return true;
+  }
+
+  buyShopOffer(offerId: string): boolean {
+    if (!this.canEditFormation()) return false;
+    const s = this.state;
+    const offer = s.shop.find((o) => o.id === offerId);
+    if (!offer || offer.purchased || s.essence < offer.cost) return false;
+
+    // Check if there is space OR if buying will immediately auto-merge when 2 copies already exist
+    const hasSpace =
+      this.findEmptyBenchIndex() !== -1 ||
+      s.rings.some((r) => r.slots.some((slot) => slot === null));
+    if (!hasSpace) return false;
+
+    s.essence -= offer.cost;
+    offer.purchased = true;
+    this.addSpiritToBenchOrRing(offer.defId, 1);
+    this.audio.playPlace(1);
+    this.bumpUi();
+    return true;
+  }
+
+  startWave(): boolean {
+    const s = this.state;
+    if (s.mode !== 'play' || s.phase !== 'prep') return false;
+    if (this.countBoardSpirits() === 0) return false;
+
+    s.phase = 'combat';
+    s.selectedSlot = null;
+    s.waveElapsed = 0;
+    this.clearCombatEntities();
+
+    const waveDef = getWaveDef(s.wave);
+    const queue: GameState['pendingSpawns'] = [];
+    for (const grp of waveDef.groups) {
+      for (let i = 0; i < grp.count; i++) {
+        queue.push({
+          time: grp.delay + i * grp.interval,
+          kind: grp.kind,
+          hpScale: grp.hpScale,
+          speedScale: grp.speedScale,
+        });
+      }
+    }
+    queue.sort((a, b) => a.time - b.time);
+    s.pendingSpawns = queue;
+    s.waveTotalEnemies = queue.length;
+    s.waveSpawnedEnemies = 0;
+    s.waveDefeatedEnemies = 0;
+
+    // Reset spirit cooldowns slightly staggered for lively start
+    for (const ring of s.rings) {
+      ring.slots.forEach((sp, idx) => {
+        if (!sp) return;
+        const def = SPIRIT_MAP[sp.defId];
+        sp.maxCooldown = def.cooldown * getTierCooldownScale(sp.tier);
+        sp.cooldown = 0.15 + (idx % 3) * 0.12;
+      });
+    }
+
+    evaluateSynergies(s);
+    this.syncShieldArcs();
+    this.audio.playWaveStart(waveDef.isBossWave);
+
+    s.callouts.push({
+      x: 0,
+      y: -CORE_RADIUS - 26,
+      vy: -16,
+      text: `第 ${s.wave} 波 · ${waveDef.title}`,
+      color: waveDef.isBossWave ? PALETTE.cinnabar : PALETTE.ink,
+      life: 1.9,
+      maxLife: 1.9,
+      size: 16,
+    });
+
+    this.bumpUi();
+    return true;
+  }
+
+  private generateDraftOptions(): DraftOption[] {
+    const s = this.state;
+    const options: DraftOption[] = [];
+
+    // Card 1: Spirit Artifact (higher waves can offer Tier 2 spirits!)
+    const spiritDef = pickRandom(SPIRIT_DEFS);
+    const offerTier2 = s.wave >= 7 && Math.random() < 0.28;
+    const tier: SpiritTier = offerTier2 ? 2 : 1;
+    options.push({
+      id: nextUid('draft'),
+      kind: 'spirit',
+      spiritId: spiritDef.id,
+      tier,
+      title: `${spiritDef.name}${tier === 2 ? ' · 二阶' : ''}`,
+      subtitle: spiritDef.title,
+      description: spiritDef.description,
+      accent: spiritDef.visual.primary,
+    });
+
+    // Card 2: Array Passive (阵道真言) or another Spirit if all passives maxed
+    const availablePassives = PASSIVE_LIST.filter(
+      (p) => (s.passives[p.id] ?? 0) < p.maxStacks
+    );
+    if (availablePassives.length > 0) {
+      const p = pickRandom(availablePassives);
+      const curStacks = s.passives[p.id] ?? 0;
+      options.push({
+        id: nextUid('draft'),
+        kind: 'passive',
+        passiveId: p.id,
+        title: p.name,
+        subtitle: `阵道真言 (${curStacks}/${p.maxStacks})`,
+        description: p.description,
+        accent: p.accent,
+      });
+    } else {
+      const altDef = pickRandom(SPIRIT_DEFS.filter((d) => d.id !== spiritDef.id));
+      options.push({
+        id: nextUid('draft'),
+        kind: 'spirit',
+        spiritId: altDef.id,
+        tier: 1,
+        title: altDef.name,
+        subtitle: altDef.title,
+        description: altDef.description,
+        accent: altDef.visual.primary,
+      });
+    }
+
+    // Card 3: Spiritual Essence & Core Mending
+    const essenceAmount = 7 + Math.floor(s.wave * 0.7);
+    const healAmount = 22;
+    options.push({
+      id: nextUid('draft'),
+      kind: 'essence',
+      amount: essenceAmount,
+      healAmount,
+      title: `灵石锦囊 +${essenceAmount}`,
+      subtitle: `兼修阵眼 +${healAmount} 灵力`,
+      description: '获得充沛灵石以招募与刷新器灵，并温养阵眼灵力。',
+      accent: PALETTE.gold,
+    });
+
+    return options;
+  }
+
+  pickDraftOption(optionId: string): boolean {
+    const s = this.state;
+    if (s.phase !== 'draft') return false;
+    const opt = s.draftOptions.find((o) => o.id === optionId);
+    if (!opt) return false;
+
+    if (opt.kind === 'spirit') {
+      const placed = this.addSpiritToBenchOrRing(opt.spiritId, opt.tier);
+      if (!placed) {
+        // Full board + bench fallback converts into generous essence
+        s.essence += SPIRIT_MAP[opt.spiritId].cost * (opt.tier === 2 ? 2 : 1);
+      }
+      this.audio.playPlace(0);
+    } else if (opt.kind === 'essence') {
+      s.essence += opt.amount;
+      s.coreHp = Math.min(s.coreMaxHp, s.coreHp + opt.healAmount);
+      s.coreHealFlash = 0.8;
+      this.audio.playWaveClear();
+    } else if (opt.kind === 'passive') {
+      this.applyPassive(opt.passiveId);
+      this.audio.playMerge(2);
+    }
+
+    s.draftOptions = [];
+    s.wave += 1;
+    s.phase = 'prep';
+    this.refreshShopOffers(false);
+    evaluateSynergies(s);
+    this.syncShieldArcs();
+    this.bumpUi();
+    return true;
+  }
+
+  private applyPassive(id: PassiveId): void {
+    const s = this.state;
+    const def = PASSIVE_DEFS[id];
+    const current = s.passives[id] ?? 0;
+    if (current >= def.maxStacks) return;
+    s.passives[id] = current + 1;
+
+    if (id === 'core_fortify') {
+      s.coreMaxHp += 30;
+      s.coreHp = Math.min(s.coreMaxHp, s.coreHp + 35);
+      s.coreShield += 20;
+      s.coreHealFlash = 1.0;
+    }
+  }
+
+  continueEndless(): void {
+    const s = this.state;
+    if (s.phase !== 'victory') return;
+    s.endless = true;
+    s.phase = 'draft';
+    s.draftOptions = this.generateDraftOptions();
+    this.audio.playWaveClear();
+    this.bumpUi();
+  }
+
+  step(rawDt: number): void {
+    const s = this.state;
+    const clampedDt = Math.min(0.05, Math.max(0, rawDt));
+    if (s.paused) return;
+
+    const dt = clampedDt * (s.phase === 'combat' || s.mode === 'gallery' ? s.speedMultiplier : 1);
+    s.time += dt;
+
+    // Visual flashes decay smoothly in all phases
+    s.coreHitFlash = Math.max(0, s.coreHitFlash - clampedDt * 2.8);
+    s.coreHealFlash = Math.max(0, s.coreHealFlash - clampedDt * 2.2);
+
+    // Gentle idle rotation during Prep Phase? No, keep slots still in Prep so player can click/drag precisely,
+    // while keeping subtle spirit animations alive. Rotate actively in Combat and Gallery!
+    const isLive = s.mode === 'gallery' || s.phase === 'combat';
+
+    if (isLive) {
+      const hasteRot = 1 + (s.passives.haste_all ?? 0) * 0.08;
+      for (const ring of s.rings) {
+        const cfg = RING_CONFIGS[ring.index];
+        ring.angle = (ring.angle + cfg.baseSpeed * ring.dir * hasteRot * dt + TAU) % TAU;
+      }
+    }
+
+    evaluateSynergies(s);
+    this.syncShieldArcs();
+
+    // Update spirits castFlash decay
+    for (const ring of s.rings) {
+      for (const sp of ring.slots) {
+        if (sp && sp.castFlash > 0) {
+          sp.castFlash = Math.max(0, sp.castFlash - dt * 2.6);
+        }
+      }
+    }
+
+    if (isLive) {
+      this.stepSpawning(dt);
+      this.stepSpirits(dt);
+      this.stepSynergyEffects(dt);
+      this.stepProjectiles(dt);
+      this.stepEnemies(dt);
+      this.checkWaveCompletion();
+    }
+
+    this.stepVfx(dt);
+  }
+
+  private stepSpawning(dt: number): void {
+    const s = this.state;
+    if (s.mode === 'gallery') {
+      if (!s.galleryTargets) return;
+      s.gallerySpawnTimer -= dt;
+      if (s.gallerySpawnTimer <= 0 && s.enemies.length < 18) {
+        s.gallerySpawnTimer = 0.65;
+        const roll = Math.random();
+        const kind: EnemyKind = roll < 0.52 ? 'wisp' : roll < 0.8 ? 'spear' : 'ward';
+        this.spawnEnemy(kind, 2.2, 0.92);
+      }
+      return;
+    }
+
+    s.waveElapsed += dt;
+    while (s.pendingSpawns.length > 0 && s.pendingSpawns[0].time <= s.waveElapsed) {
+      const next = s.pendingSpawns.shift()!;
+      this.spawnEnemy(next.kind, next.hpScale, next.speedScale);
+      s.waveSpawnedEnemies += 1;
+    }
+  }
+
+  private spawnEnemy(kind: EnemyKind, hpScale: number, speedScale: number): void {
+    const def = ENEMY_DEFS[kind];
+    const angle = Math.random() * TAU;
+    const spawnDist = WORLD_RADIUS + 26 + Math.random() * 18;
+    const maxHp = Math.round(def.baseHp * hpScale);
+    const enemy: EnemyEntity = {
+      id: nextUid('en'),
+      kind,
+      x: Math.cos(angle) * spawnDist,
+      y: Math.sin(angle) * spawnDist,
+      vx: 0,
+      vy: 0,
+      hp: maxHp,
+      maxHp,
+      radius: def.radius,
+      speed: def.speed * speedScale,
+      damage: def.damage,
+      reward: def.reward,
+      armor: def.armor,
+      knockbackResist: def.knockbackResist,
+      angle: angle + Math.PI,
+      slowTimer: 0,
+      slowFactor: 1,
+      vulnTimer: 0,
+      vulnAmp: 1,
+      dashTimer: 2.2 + Math.random() * 1.4,
+      dashActive: 0,
+      hitFlash: 0,
+      bossSummonTimer: 4.5,
+      age: 0,
+    };
+    this.state.enemies.push(enemy);
+  }
+
+  private syncShieldArcs(): void {
+    const s = this.state;
+    const arcs: GameState['shieldArcs'] = [];
+    for (const ring of s.rings) {
+      const r = getRingRadius(ring.index);
+      ring.slots.forEach((sp, slot) => {
+        if (!sp || sp.defId !== 'aegis_seal') return;
+        const pos = getSlotPosition(ring, slot);
+        const span = sp.tier === 1 ? 0.56 : sp.tier === 2 ? 0.8 : 1.06;
+        arcs.push({
+          ring: ring.index,
+          slot,
+          angle: pos.angle,
+          radius: r + 24,
+          arcSpan: span,
+          damage: 22 * getTierPowerScale(sp.tier),
+          color: SPIRIT_MAP.aegis_seal.visual.primary,
+          tier: sp.tier,
+          pulse: sp.castFlash,
+        });
+      });
+    }
+    s.shieldArcs = arcs;
+  }
+
+  private stepSpirits(dt: number): void {
+    const s = this.state;
+    const dmgPassive = 1 + (s.passives.crit_resonance ?? 0) * 0.18;
+
+    for (const ring of s.rings) {
+      ring.slots.forEach((sp, slotIdx) => {
+        if (!sp) return;
+        const def = SPIRIT_MAP[sp.defId];
+        const haste = computeSlotHaste(s, ring.index, slotIdx);
+        sp.maxCooldown = (def.cooldown * getTierCooldownScale(sp.tier)) / haste;
+        sp.cooldown -= dt * haste;
+
+        if (sp.cooldown > 0) return;
+
+        const pos = getSlotPosition(ring, slotIdx);
+        const power = def.basePower * getTierPowerScale(sp.tier) * dmgPassive;
+
+        // In pure gallery showcase (no targets), let spirits still fire graceful rhythmic patterns!
+        const hasTarget = s.enemies.length > 0;
+        const shouldFireEmptyGallery = s.mode === 'gallery' && !s.galleryTargets;
+        if (!hasTarget && !shouldFireEmptyGallery && sp.defId !== 'lotus_plate' && sp.defId !== 'aegis_seal') {
+          sp.cooldown = 0.25;
+          return;
+        }
+
+        const fired = this.castSpirit(sp, pos.x, pos.y, pos.angle, power);
+        if (fired) {
+          sp.cooldown = def.cooldown * getTierCooldownScale(sp.tier);
+          sp.castFlash = 1.0;
+        } else {
+          sp.cooldown = 0.22;
+        }
+      });
+    }
+  }
+
+  private findNearestEnemy(x: number, y: number, maxRange: number, exclude?: Set<string>): EnemyEntity | null {
+    let best: EnemyEntity | null = null;
+    let bestDistSq = maxRange * maxRange;
+    for (const e of this.state.enemies) {
+      if (e.hp <= 0) continue;
+      if (exclude && exclude.has(e.id)) continue;
+      const dx = e.x - x;
+      const dy = e.y - y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  private castSpirit(
+    sp: SpiritInstance,
+    x: number,
+    y: number,
+    slotAngle: number,
+    power: number
+  ): boolean {
+    const s = this.state;
+    const def = SPIRIT_MAP[sp.defId];
+    const projSpeedScale = 1 + (s.passives.crit_resonance ?? 0) * 0.1;
+
+    switch (sp.defId) {
+      case 'celadon_sword': {
+        const target = this.findNearestEnemy(x, y, def.range);
+        const count = sp.tier === 1 ? 1 : sp.tier === 2 ? 2 : 3;
+        const baseAngle = target ? Math.atan2(target.y - y, target.x - x) : slotAngle;
+        for (let i = 0; i < count; i++) {
+          const spread = (i - (count - 1) / 2) * 0.26;
+          const a = baseAngle + spread;
+          const speed = 320 * projSpeedScale;
+          this.spawnProjectile({
+            kind: 'sword',
+            sourceSpiritId: sp.defId,
+            x,
+            y,
+            vx: Math.cos(a) * speed,
+            vy: Math.sin(a) * speed,
+            speed,
+            damage: power,
+            radius: 9,
+            color: def.visual.primary,
+            secondaryColor: def.visual.secondary,
+            life: 1.75,
+            pierce: sp.tier,
+            targetId: target ? target.id : null,
+            turnRate: 4.8,
+            aoeRadius: 0,
+            angle: a,
+            spin: 0,
+          });
+        }
+        return true;
+      }
+
+      case 'cinnabar_spring': {
+        const count = sp.tier === 1 ? 6 : sp.tier === 2 ? 9 : 12;
+        const speed = 225 * projSpeedScale;
+        for (let i = 0; i < count; i++) {
+          const a = slotAngle + (i / count) * TAU;
+          this.spawnProjectile({
+            kind: 'spark',
+            sourceSpiritId: sp.defId,
+            x,
+            y,
+            vx: Math.cos(a) * speed,
+            vy: Math.sin(a) * speed,
+            speed,
+            damage: power,
+            radius: 6,
+            color: def.visual.primary,
+            secondaryColor: def.visual.secondary,
+            life: 1.2,
+            pierce: 0,
+            targetId: null,
+            turnRate: 0,
+            aoeRadius: 0,
+            angle: a,
+            spin: 5,
+          });
+        }
+        this.spawnBurstParticles(x, y, def.visual.primary, 6);
+        return true;
+      }
+
+      case 'meteor_pivot': {
+        const target = this.findNearestEnemy(x, y, def.range);
+        const count = sp.tier === 3 ? 2 : 1;
+        const aim = target ? Math.atan2(target.y - y, target.x - x) : slotAngle;
+        for (let i = 0; i < count; i++) {
+          const arcOffset = (i === 0 ? 1 : -1) * 0.65;
+          const launchAngle = aim + arcOffset;
+          const speed = 265 * projSpeedScale;
+          this.spawnProjectile({
+            kind: 'meteor',
+            sourceSpiritId: sp.defId,
+            x,
+            y,
+            vx: Math.cos(launchAngle) * speed,
+            vy: Math.sin(launchAngle) * speed,
+            speed,
+            damage: power,
+            radius: 10,
+            color: def.visual.primary,
+            secondaryColor: def.visual.secondary,
+            life: 2.0,
+            pierce: 0,
+            targetId: target ? target.id : null,
+            turnRate: 4.2,
+            aoeRadius: sp.tier === 1 ? 46 : sp.tier === 2 ? 62 : 78,
+            angle: launchAngle,
+            spin: 6,
+          });
+        }
+        return true;
+      }
+
+      case 'flame_wheel': {
+        const target = this.findNearestEnemy(x, y, def.range);
+        const baseAngle = target ? Math.atan2(target.y - y, target.x - x) : slotAngle;
+        const count = sp.tier === 3 ? 2 : 1;
+        for (let i = 0; i < count; i++) {
+          const a = baseAngle + (i === 0 ? 0 : Math.PI * 0.16);
+          const speed = 250 * projSpeedScale;
+          this.spawnProjectile({
+            kind: 'crescent',
+            sourceSpiritId: sp.defId,
+            x,
+            y,
+            vx: Math.cos(a) * speed,
+            vy: Math.sin(a) * speed,
+            speed,
+            damage: power,
+            radius: sp.tier === 1 ? 19 : sp.tier === 2 ? 25 : 30,
+            color: def.visual.primary,
+            secondaryColor: def.visual.secondary,
+            life: 1.45,
+            pierce: 4 + sp.tier * 2,
+            targetId: null,
+            turnRate: 0,
+            aoeRadius: 0,
+            angle: a,
+            spin: 0,
+          });
+        }
+        return true;
+      }
+
+      case 'frost_halo': {
+        const maxR = sp.tier === 1 ? 135 : sp.tier === 2 ? 170 : 210;
+        const slowFactor = sp.tier === 1 ? 0.58 : sp.tier === 2 ? 0.46 : 0.36;
+        const slowDur = sp.tier === 1 ? 2.4 : sp.tier === 2 ? 3.0 : 3.8;
+        s.ripples.push({
+          x,
+          y,
+          radius: 14,
+          maxRadius: maxR,
+          color: def.visual.primary,
+          life: 0.65,
+          maxLife: 0.65,
+          style: 'frost',
+          sides: 6,
+        });
+        for (const e of s.enemies) {
+          const dist = Math.hypot(e.x - x, e.y - y);
+          if (dist <= maxR + e.radius) {
+            this.damageEnemy(e, power, sp);
+            e.slowTimer = Math.max(e.slowTimer, slowDur);
+            e.slowFactor = Math.min(e.slowFactor, slowFactor);
+          }
+        }
+        return true;
+      }
+
+      case 'taiji_yin': {
+        const maxR = sp.tier === 1 ? 155 : sp.tier === 2 ? 190 : 225;
+        s.ripples.push({
+          x,
+          y,
+          radius: maxR * 0.9,
+          maxRadius: 12,
+          color: def.visual.primary,
+          life: 0.7,
+          maxLife: 0.7,
+          style: 'yin',
+        });
+        for (const e of s.enemies) {
+          const dx = x - e.x;
+          const dy = y - e.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist <= maxR + e.radius && dist > 1) {
+            this.damageEnemy(e, power, sp);
+            const pull = (32 + sp.tier * 14) * (1 - e.knockbackResist);
+            e.x += (dx / dist) * pull * 0.55;
+            e.y += (dy / dist) * pull * 0.55;
+            e.slowTimer = Math.max(e.slowTimer, 2.2);
+            e.slowFactor = Math.min(e.slowFactor, 0.56);
+          }
+        }
+        return true;
+      }
+
+      case 'taiji_yang': {
+        const maxR = sp.tier === 1 ? 155 : sp.tier === 2 ? 190 : 225;
+        const vulnAmp = sp.tier === 1 ? 1.28 : sp.tier === 2 ? 1.42 : 1.58;
+        s.ripples.push({
+          x,
+          y,
+          radius: 14,
+          maxRadius: maxR,
+          color: def.visual.primary,
+          life: 0.65,
+          maxLife: 0.65,
+          style: 'yang',
+        });
+        for (const e of s.enemies) {
+          const dx = e.x - x;
+          const dy = e.y - y;
+          const dist = Math.hypot(dx, dy);
+          if (dist <= maxR + e.radius) {
+            this.damageEnemy(e, power, sp);
+            const outAngle = Math.atan2(e.y, e.x);
+            const push = (40 + sp.tier * 16) * (1 - e.knockbackResist);
+            e.x += Math.cos(outAngle) * push * 0.55;
+            e.y += Math.sin(outAngle) * push * 0.55;
+            e.vulnTimer = Math.max(e.vulnTimer, 3.4);
+            e.vulnAmp = Math.max(e.vulnAmp, vulnAmp);
+          }
+        }
+        return true;
+      }
+
+      case 'violet_thunder': {
+        const first = this.findNearestEnemy(x, y, def.range);
+        if (!first && !(s.mode === 'gallery' && !s.galleryTargets)) return false;
+
+        if (!first) {
+          // Pure showcase jagged bolt outward
+          const endX = x + Math.cos(slotAngle) * 140;
+          const endY = y + Math.sin(slotAngle) * 140;
+          s.bolts.push({
+            points: this.buildJaggedPath(x, y, endX, endY, 5),
+            color: def.visual.primary,
+            life: 0.34,
+            maxLife: 0.34,
+            width: 2.2,
+          });
+          return true;
+        }
+
+        const jumps = sp.tier === 1 ? 3 : sp.tier === 2 ? 5 : 7;
+        const visited = new Set<string>();
+        let curX = x;
+        let curY = y;
+        let currentTarget: EnemyEntity | null = first;
+        let dmg = power;
+
+        for (let step = 0; step < jumps && currentTarget; step++) {
+          visited.add(currentTarget.id);
+          s.bolts.push({
+            points: this.buildJaggedPath(curX, curY, currentTarget.x, currentTarget.y, 4),
+            color: def.visual.primary,
+            life: 0.32,
+            maxLife: 0.32,
+            width: Math.max(1.5, 2.8 - step * 0.25),
+          });
+          this.damageEnemy(currentTarget, dmg, sp);
+          this.spawnBurstParticles(currentTarget.x, currentTarget.y, def.visual.secondary, 4);
+          curX = currentTarget.x;
+          curY = currentTarget.y;
+          dmg *= 0.88;
+          currentTarget = this.findNearestEnemy(curX, curY, 155, visited);
+        }
+        return true;
+      }
+
+      case 'star_wing': {
+        const target = this.findNearestEnemy(x, y, def.range);
+        const baseAngle = target ? Math.atan2(target.y - y, target.x - x) : slotAngle;
+        const speed = 340 * projSpeedScale;
+        for (const offset of [-0.14, 0.14]) {
+          const a = baseAngle + offset;
+          this.spawnProjectile({
+            kind: 'feather',
+            sourceSpiritId: sp.defId,
+            x,
+            y,
+            vx: Math.cos(a) * speed,
+            vy: Math.sin(a) * speed,
+            speed,
+            damage: power,
+            radius: 6,
+            color: def.visual.primary,
+            secondaryColor: def.visual.secondary,
+            life: 1.3,
+            pierce: sp.tier >= 2 ? 1 : 0,
+            targetId: target ? target.id : null,
+            turnRate: 2.5,
+            aoeRadius: 0,
+            angle: a,
+            spin: 0,
+          });
+        }
+        return true;
+      }
+
+      case 'aegis_seal': {
+        const shieldGain = sp.tier === 1 ? 5 : sp.tier === 2 ? 10 : 18;
+        const maxShield = 45 + sp.tier * 25;
+        s.coreShield = Math.min(maxShield, s.coreShield + shieldGain);
+        s.ripples.push({
+          x,
+          y,
+          radius: 12,
+          maxRadius: 56,
+          color: def.visual.primary,
+          life: 0.45,
+          maxLife: 0.45,
+          style: 'triad',
+          sides: 6,
+        });
+        return true;
+      }
+
+      case 'lotus_plate': {
+        const heal = sp.tier === 1 ? 3 : sp.tier === 2 ? 6 : 11;
+        if (s.coreHp < s.coreMaxHp) {
+          s.coreHp = Math.min(s.coreMaxHp, s.coreHp + heal);
+          s.coreHealFlash = 0.55;
+        }
+        const maxR = sp.tier === 1 ? 125 : sp.tier === 2 ? 160 : 200;
+        s.ripples.push({
+          x,
+          y,
+          radius: 12,
+          maxRadius: maxR,
+          color: def.visual.primary,
+          life: 0.72,
+          maxLife: 0.72,
+          style: 'lotus',
+        });
+        for (const e of s.enemies) {
+          if (Math.hypot(e.x - x, e.y - y) <= maxR + e.radius) {
+            this.damageEnemy(e, power, sp);
+          }
+        }
+        return true;
+      }
+
+      case 'tri_instrument': {
+        const target = this.findNearestEnemy(x, y, def.range);
+        const count = sp.tier;
+        const baseAngle = target ? Math.atan2(target.y - y, target.x - x) : slotAngle;
+        const speed = 260 * projSpeedScale;
+        for (let i = 0; i < count; i++) {
+          const a = baseAngle + (i - (count - 1) / 2) * 0.34;
+          this.spawnProjectile({
+            kind: 'orb',
+            sourceSpiritId: sp.defId,
+            x,
+            y,
+            vx: Math.cos(a) * speed,
+            vy: Math.sin(a) * speed,
+            speed,
+            damage: power,
+            radius: 7,
+            color: def.visual.primary,
+            secondaryColor: def.visual.secondary,
+            life: 1.55,
+            pierce: 1,
+            targetId: target ? target.id : null,
+            turnRate: 3.4,
+            aoeRadius: 28,
+            angle: a,
+            spin: 4,
+          });
+        }
+        return true;
+      }
+    }
+  }
+
+  private buildJaggedPath(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    segments: number
+  ): Array<{ x: number; y: number }> {
+    const pts: Array<{ x: number; y: number }> = [{ x: x1, y: y1 }];
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    for (let i = 1; i < segments; i++) {
+      const t = i / segments;
+      const jitter = (Math.random() - 0.5) * Math.min(26, len * 0.16);
+      pts.push({
+        x: x1 + dx * t + nx * jitter,
+        y: y1 + dy * t + ny * jitter,
+      });
+    }
+    pts.push({ x: x2, y: y2 });
+    return pts;
+  }
+
+  private stepSynergyEffects(dt: number): void {
+    const s = this.state;
+
+    // 1. Decay alignment cooldowns & rays
+    for (const [key, cd] of s.alignmentCooldowns.entries()) {
+      if (cd - dt <= 0) s.alignmentCooldowns.delete(key);
+      else s.alignmentCooldowns.set(key, cd - dt);
+    }
+    for (let i = s.synergy.alignmentRays.length - 1; i >= 0; i--) {
+      s.synergy.alignmentRays[i].life -= dt;
+      if (s.synergy.alignmentRays[i].life <= 0) {
+        s.synergy.alignmentRays.splice(i, 1);
+      }
+    }
+
+    // Trigger 三环交汇 (Radial Alignment Burst)
+    const alignEcho = s.passives.alignment_echo ?? 0;
+    const alignCooldown = Math.max(1.0, 2.35 * Math.pow(0.8, alignEcho));
+    for (const prev of s.synergy.alignmentPreviews) {
+      const key = `${prev.innerSlot}-${prev.midSlot}-${prev.outerSlot}`;
+      if (s.alignmentCooldowns.has(key)) continue;
+      s.alignmentCooldowns.set(key, alignCooldown);
+      this.triggerAlignmentBurst(prev.angle, prev.innerSlot, prev.midSlot, prev.outerSlot);
+    }
+
+    // 2. 对角连携 (180° Opposition tether damage ticks)
+    s.oppositionTickTimer -= dt;
+    if (s.oppositionTickTimer <= 0 && s.synergy.oppositions.length > 0) {
+      s.oppositionTickTimer = 0.18;
+      const slowFromPassive = (s.passives.opposition_edge ?? 0) > 0;
+      for (const link of s.synergy.oppositions) {
+        for (const e of s.enemies) {
+          if (e.hp <= 0) continue;
+          const dist = distancePointToSegment(e.x, e.y, link.x1, link.y1, link.x2, link.y2);
+          if (dist <= e.radius + 7) {
+            this.damageEnemy(e, link.power * 0.45);
+            if (slowFromPassive) {
+              e.slowTimer = Math.max(e.slowTimer, 1.0);
+              e.slowFactor = Math.min(e.slowFactor, 0.72);
+            }
+            if (Math.random() < 0.35) {
+              this.spawnBurstParticles(e.x, e.y, link.color, 2);
+            }
+          }
+        }
+      }
+    }
+
+    // 3. 三才三角 (120° Tri-Formation periodic pulse & core shield)
+    s.triadPulseTimer -= dt;
+    if (s.triadPulseTimer <= 0 && s.synergy.triads.length > 0) {
+      s.triadPulseTimer = 1.65;
+      const taijiPassive = 1 + (s.passives.taiji_flux ?? 0) * 0.4;
+      for (const tri of s.synergy.triads) {
+        const [a, b, c] = tri.points;
+        const shieldGain = Math.round(5 * taijiPassive);
+        s.coreShield = Math.min(80, s.coreShield + shieldGain);
+
+        s.ripples.push({
+          x: 0,
+          y: 0,
+          radius: getRingRadius(1) * 0.35,
+          maxRadius: getRingRadius(1) * 1.15,
+          color: tri.color,
+          life: 0.65,
+          maxLife: 0.65,
+          style: 'triad',
+          sides: 3,
+        });
+
+        for (const e of s.enemies) {
+          if (e.hp <= 0) continue;
+          const inside = isPointInTriangle(e.x, e.y, a, b, c);
+          const nearEdge =
+            distancePointToSegment(e.x, e.y, a.x, a.y, b.x, b.y) <= e.radius + 16 ||
+            distancePointToSegment(e.x, e.y, b.x, b.y, c.x, c.y) <= e.radius + 16 ||
+            distancePointToSegment(e.x, e.y, c.x, c.y, a.x, a.y) <= e.radius + 16;
+          if (inside || nearEdge) {
+            this.damageEnemy(e, tri.power);
+          }
+        }
+      }
+    }
+
+    // 4. 阴阳合璧 (Taiji Harmony alternating Yin pull & Yang solar burst at core)
+    if (s.synergy.taijiActive) {
+      s.synergy.taijiTimer -= dt;
+      if (s.synergy.taijiTimer <= 0) {
+        s.synergy.taijiTimer = 2.9;
+        const phase = s.synergy.taijiPhase;
+        s.synergy.taijiPhase = phase === 'yin' ? 'yang' : 'yin';
+        const maxR = getRingRadius(1) + 55;
+        if (phase === 'yin') {
+          s.ripples.push({
+            x: 0,
+            y: 0,
+            radius: maxR,
+            maxRadius: CORE_RADIUS,
+            color: '#2d4b6a',
+            life: 0.85,
+            maxLife: 0.85,
+            style: 'yin',
+          });
+          for (const e of s.enemies) {
+            const dist = Math.hypot(e.x, e.y);
+            if (dist <= maxR + e.radius) {
+              this.damageEnemy(e, s.synergy.taijiPower * 0.85);
+              e.slowTimer = Math.max(e.slowTimer, 2.5);
+              e.slowFactor = Math.min(e.slowFactor, 0.5);
+            }
+          }
+        } else {
+          s.ripples.push({
+            x: 0,
+            y: 0,
+            radius: CORE_RADIUS,
+            maxRadius: maxR + 30,
+            color: PALETTE.gold,
+            life: 0.75,
+            maxLife: 0.75,
+            style: 'yang',
+          });
+          for (const e of s.enemies) {
+            const dist = Math.hypot(e.x, e.y);
+            if (dist <= maxR + 30 + e.radius && dist > 1) {
+              this.damageEnemy(e, s.synergy.taijiPower * 1.15);
+              const push = 38 * (1 - e.knockbackResist);
+              e.x += (e.x / dist) * push;
+              e.y += (e.y / dist) * push;
+              e.vulnTimer = Math.max(e.vulnTimer, 3.2);
+              e.vulnAmp = Math.max(e.vulnAmp, 1.38);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private triggerAlignmentBurst(
+    angle: number,
+    innerSlot: number,
+    midSlot: number,
+    outerSlot: number
+  ): void {
+    const s = this.state;
+    const spIn = s.rings[0].slots[innerSlot];
+    const spMid = s.rings[1].slots[midSlot];
+    const spOut = s.rings[2].slots[outerSlot];
+    if (!spIn || !spMid || !spOut) return;
+
+    const avgScale =
+      (getTierPowerScale(spIn.tier) + getTierPowerScale(spMid.tier) + getTierPowerScale(spOut.tier)) / 3;
+    const power = 32 * avgScale * s.synergy.triAmpMultiplier;
+
+    s.synergy.alignmentRays.push({
+      angle,
+      life: 0.75,
+      maxLife: 0.75,
+      power,
+    });
+    s.totalAlignments += 1;
+    spIn.castFlash = 1.0;
+    spMid.castFlash = 1.0;
+    spOut.castFlash = 1.0;
+    this.audio.playAlignment();
+
+    // Direct ray damage along the golden line
+    const x2 = Math.cos(angle) * (WORLD_RADIUS + 18);
+    const y2 = Math.sin(angle) * (WORLD_RADIUS + 18);
+    for (const e of s.enemies) {
+      if (e.hp <= 0) continue;
+      if (distancePointToSegment(e.x, e.y, 0, 0, x2, y2) <= e.radius + 18) {
+        this.damageEnemy(e, power * 1.15);
+      }
+    }
+
+    // Unleash 能量涌泉 / 流星雨齐射 from outer aligned point
+    const outerPos = getSlotPosition(s.rings[2], outerSlot);
+    const meteorCount = 5 + (s.passives.alignment_echo ?? 0) * 3;
+    for (let i = 0; i < meteorCount; i++) {
+      const spread = (i - (meteorCount - 1) / 2) * 0.22;
+      const a = angle + spread;
+      const speed = 290 + (i % 2) * 35;
+      const target = s.enemies.length > 0 ? s.enemies[i % s.enemies.length] : null;
+      this.spawnProjectile({
+        kind: 'alignment_meteor',
+        sourceSpiritId: 'synergy',
+        x: outerPos.x,
+        y: outerPos.y,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed,
+        speed,
+        damage: power * 0.72,
+        radius: 8,
+        color: i % 2 === 0 ? PALETTE.gold : PALETTE.cinnabar,
+        secondaryColor: PALETTE.paperWhite,
+        life: 1.7,
+        pierce: 0,
+        targetId: target ? target.id : null,
+        turnRate: 4.5,
+        aoeRadius: 38,
+        angle: a,
+        spin: 7,
+      });
+    }
+
+    this.spawnBurstParticles(outerPos.x, outerPos.y, PALETTE.gold, 14);
+    if (s.callouts.length < 6) {
+      s.callouts.push({
+        x: outerPos.x * 0.62,
+        y: outerPos.y * 0.62,
+        vy: -24,
+        text: '三环交汇 · 流星齐射',
+        color: PALETTE.gold,
+        life: 1.15,
+        maxLife: 1.15,
+        size: 13,
+      });
+    }
+  }
+
+  private spawnProjectile(
+    cfg: Omit<ProjectileEntity, 'id' | 'maxLife' | 'hitIds' | 'trail'>
+  ): void {
+    if (this.state.projectiles.length > 260) {
+      this.state.projectiles.shift();
+    }
+    this.state.projectiles.push({
+      ...cfg,
+      id: nextUid('pr'),
+      maxLife: cfg.life,
+      hitIds: new Set(),
+      trail: [{ x: cfg.x, y: cfg.y }],
+    });
+  }
+
+  private stepProjectiles(dt: number): void {
+    const s = this.state;
+    for (let i = s.projectiles.length - 1; i >= 0; i--) {
+      const p = s.projectiles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        s.projectiles.splice(i, 1);
+        continue;
+      }
+
+      // Homing / curving steering
+      if (p.turnRate > 0) {
+        let target: EnemyEntity | null = null;
+        if (p.targetId) {
+          target = s.enemies.find((e) => e.id === p.targetId && e.hp > 0) ?? null;
+        }
+        if (!target) {
+          target = this.findNearestEnemy(p.x, p.y, 260, p.hitIds);
+          p.targetId = target ? target.id : null;
+        }
+        if (target) {
+          const desired = Math.atan2(target.y - p.y, target.x - p.x);
+          const cur = Math.atan2(p.vy, p.vx);
+          let delta = Math.atan2(Math.sin(desired - cur), Math.cos(desired - cur));
+          const maxTurn = p.turnRate * dt;
+          delta = clamp(delta, -maxTurn, maxTurn);
+          const nextA = cur + delta;
+          p.vx = Math.cos(nextA) * p.speed;
+          p.vy = Math.sin(nextA) * p.speed;
+          p.angle = nextA;
+        }
+      } else if (p.spin !== 0) {
+        p.angle += p.spin * dt;
+      }
+
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+
+      // Record graceful trail
+      const last = p.trail[p.trail.length - 1];
+      if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 5) {
+        p.trail.push({ x: p.x, y: p.y });
+        if (p.trail.length > 9) p.trail.shift();
+      }
+
+      // Out of arena bounds check
+      if (Math.hypot(p.x, p.y) > WORLD_RADIUS + 90) {
+        s.projectiles.splice(i, 1);
+        continue;
+      }
+
+      // Collision with enemies
+      let consumed = false;
+      for (const e of s.enemies) {
+        if (e.hp <= 0 || p.hitIds.has(e.id)) continue;
+        const dist = Math.hypot(e.x - p.x, e.y - p.y);
+        if (dist <= e.radius + p.radius) {
+          p.hitIds.add(e.id);
+          if (p.aoeRadius > 0) {
+            for (const other of s.enemies) {
+              if (other.hp <= 0) continue;
+              if (Math.hypot(other.x - p.x, other.y - p.y) <= p.aoeRadius + other.radius) {
+                this.damageEnemy(other, p.damage);
+              }
+            }
+            this.spawnBurstParticles(p.x, p.y, p.color, 9);
+            s.ripples.push({
+              x: p.x,
+              y: p.y,
+              radius: 6,
+              maxRadius: p.aoeRadius,
+              color: p.color,
+              life: 0.34,
+              maxLife: 0.34,
+              style: 'yang',
+            });
+          } else {
+            this.damageEnemy(e, p.damage);
+            this.spawnBurstParticles(p.x, p.y, p.color, 4);
+          }
+
+          if (p.pierce > 0) {
+            p.pierce -= 1;
+          } else {
+            consumed = true;
+            break;
+          }
+        }
+      }
+
+      if (consumed) {
+        s.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  private stepEnemies(dt: number): void {
+    const s = this.state;
+
+    for (let i = s.enemies.length - 1; i >= 0; i--) {
+      const e = s.enemies[i];
+      if (e.hp <= 0) {
+        this.onEnemyDefeated(e);
+        s.enemies.splice(i, 1);
+        continue;
+      }
+
+      e.age += dt;
+      e.hitFlash = Math.max(0, e.hitFlash - dt * 4.5);
+
+      if (e.slowTimer > 0) {
+        e.slowTimer -= dt;
+        if (e.slowTimer <= 0) e.slowFactor = 1;
+      }
+      if (e.vulnTimer > 0) {
+        e.vulnTimer -= dt;
+        if (e.vulnTimer <= 0) e.vulnAmp = 1;
+      }
+
+      const distToCore = Math.hypot(e.x, e.y) || 0.001;
+      const toCoreX = -e.x / distToCore;
+      const toCoreY = -e.y / distToCore;
+      e.angle = Math.atan2(toCoreY, toCoreX);
+
+      let speedMul = e.slowFactor;
+
+      // Spear periodic dash
+      if (e.kind === 'spear') {
+        e.dashTimer -= dt;
+        if (e.dashTimer <= 0) {
+          e.dashTimer = 3.1;
+          e.dashActive = 0.52;
+        }
+        if (e.dashActive > 0) {
+          e.dashActive -= dt;
+          speedMul *= 2.15;
+        }
+      }
+
+      // Boss summons ink wisps & radiates pressure
+      if (e.kind === 'boss') {
+        e.bossSummonTimer -= dt;
+        if (e.bossSummonTimer <= 0) {
+          e.bossSummonTimer = 5.4;
+          s.ripples.push({
+            x: e.x,
+            y: e.y,
+            radius: 16,
+            maxRadius: 85,
+            color: PALETTE.ink,
+            life: 0.6,
+            maxLife: 0.6,
+            style: 'boss',
+            sides: 4,
+          });
+          for (let k = 0; k < 2; k++) {
+            const offsetA = e.angle + (k === 0 ? 0.9 : -0.9);
+            const wispDef = ENEMY_DEFS.wisp;
+            const hp = Math.round(wispDef.baseHp * (1 + s.wave * 0.14));
+            s.enemies.push({
+              id: nextUid('en'),
+              kind: 'wisp',
+              x: e.x + Math.cos(offsetA) * 32,
+              y: e.y + Math.sin(offsetA) * 32,
+              vx: 0,
+              vy: 0,
+              hp,
+              maxHp: hp,
+              radius: wispDef.radius,
+              speed: wispDef.speed * 1.08,
+              damage: wispDef.damage,
+              reward: 0,
+              armor: 0,
+              knockbackResist: 0.1,
+              angle: e.angle,
+              slowTimer: 0,
+              slowFactor: 1,
+              vulnTimer: 0,
+              vulnAmp: 1,
+              dashTimer: 2,
+              dashActive: 0,
+              hitFlash: 0,
+              bossSummonTimer: 9,
+              age: 0,
+            });
+          }
+        }
+      }
+
+      // Gentle spiral drift for wisps so ink tide looks organic
+      const wobble = e.kind === 'wisp' ? Math.sin(e.age * 3.6 + i) * 0.25 : 0;
+      const moveX = toCoreX * Math.cos(wobble) - toCoreY * Math.sin(wobble);
+      const moveY = toCoreX * Math.sin(wobble) + toCoreY * Math.cos(wobble);
+
+      e.vx = moveX * e.speed * speedMul;
+      e.vy = moveY * e.speed * speedMul;
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+
+      // Check collision with rotating 玄盾法印 shield arcs
+      for (const arc of s.shieldArcs) {
+        const dRing = Math.abs(distToCore - arc.radius);
+        if (dRing <= e.radius + 11) {
+          const eAngle = Math.atan2(e.y, e.x);
+          const diff = Math.abs(Math.atan2(Math.sin(eAngle - arc.angle), Math.cos(eAngle - arc.angle)));
+          if (diff <= arc.arcSpan * 0.54) {
+            this.damageEnemy(e, arc.damage * dt * 3.4);
+            const push = 115 * dt * (1 - e.knockbackResist * 0.6);
+            e.x += (e.x / distToCore) * push;
+            e.y += (e.y / distToCore) * push;
+            if (Math.random() < 0.25) {
+              this.spawnBurstParticles(e.x, e.y, arc.color, 2);
+            }
+          }
+        }
+      }
+
+      // Check collision with Center Array Core (阵眼)
+      if (Math.hypot(e.x, e.y) <= CORE_RADIUS + e.radius - 2) {
+        if (s.mode === 'gallery') {
+          this.spawnBurstParticles(e.x, e.y, PALETTE.inkSoft, 8);
+          s.enemies.splice(i, 1);
+          continue;
+        }
+        this.damageCore(e.damage);
+        this.spawnBurstParticles(e.x, e.y, PALETTE.cinnabar, 12);
+        s.enemies.splice(i, 1);
+        s.waveDefeatedEnemies += 1;
+        this.bumpUi();
+      }
+    }
+  }
+
+  private damageEnemy(e: EnemyEntity, rawDamage: number, source?: SpiritInstance): void {
+    const s = this.state;
+    const frostBite = (s.passives.frost_bite ?? 0) * 0.22;
+    const debuffed = e.slowTimer > 0 || e.vulnTimer > 0;
+    const statusAmp = e.vulnAmp * (debuffed ? 1 + frostBite : 1);
+    const effective = Math.max(2, rawDamage * statusAmp - e.armor * 0.5);
+    e.hp -= effective;
+    e.hitFlash = 1.0;
+    if (source) {
+      source.totalDamage += effective;
+    }
+  }
+
+  private onEnemyDefeated(e: EnemyEntity): void {
+    const s = this.state;
+    this.spawnBurstParticles(e.x, e.y, e.kind === 'boss' ? PALETTE.cinnabar : PALETTE.ink, e.kind === 'boss' ? 28 : 8);
+    if (s.mode === 'gallery') return;
+
+    s.totalKills += 1;
+    s.waveDefeatedEnemies += 1;
+    if (e.reward > 0) {
+      s.essence += e.reward;
+      this.bumpUi();
+    }
+  }
+
+  private damageCore(amount: number): void {
+    const s = this.state;
+    s.coreHitFlash = 1.0;
+    this.audio.playCoreHit();
+
+    let remain = amount;
+    if (s.coreShield > 0) {
+      const absorbed = Math.min(s.coreShield, remain);
+      s.coreShield -= absorbed;
+      remain -= absorbed;
+    }
+    if (remain > 0) {
+      s.coreHp = Math.max(0, s.coreHp - remain);
+    }
+
+    if (s.coreHp <= 0) {
+      s.phase = 'defeat';
+      this.bumpUi();
+    }
+  }
+
+  private checkWaveCompletion(): void {
+    const s = this.state;
+    if (s.mode !== 'play' || s.phase !== 'combat') return;
+    if (s.pendingSpawns.length > 0 || s.enemies.length > 0) return;
+
+    const waveDef = getWaveDef(s.wave);
+    const bonus = waveDef.clearBonus + (s.passives.essence_flow ?? 0) * 4;
+    s.essence += bonus;
+    s.coreShield = Math.round(s.coreShield * 0.5);
+    s.projectiles = [];
+    s.bolts = [];
+
+    if (!s.endless && s.wave >= MAX_STANDARD_WAVE) {
+      s.phase = 'victory';
+      this.audio.playVictory();
+    } else {
+      s.phase = 'draft';
+      s.draftOptions = this.generateDraftOptions();
+      this.audio.playWaveClear();
+    }
+    this.bumpUi();
+  }
+
+  private spawnBurstParticles(x: number, y: number, color: string, count: number): void {
+    const s = this.state;
+    for (let i = 0; i < count; i++) {
+      if (s.particles.length > 260) s.particles.shift();
+      const a = Math.random() * TAU;
+      const spd = 28 + Math.random() * 95;
+      const life = 0.35 + Math.random() * 0.42;
+      s.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: 2.2 + Math.random() * 3.4,
+        color,
+        life,
+        maxLife: life,
+        shape: i % 3 === 0 ? 'diamond' : 'dot',
+        angle: a,
+        spin: (Math.random() - 0.5) * 6,
+      });
+    }
+  }
+
+  private stepVfx(dt: number): void {
+    const s = this.state;
+    for (let i = s.bolts.length - 1; i >= 0; i--) {
+      s.bolts[i].life -= dt;
+      if (s.bolts[i].life <= 0) s.bolts.splice(i, 1);
+    }
+    for (let i = s.ripples.length - 1; i >= 0; i--) {
+      const r = s.ripples[i];
+      r.life -= dt;
+      if (r.life <= 0) {
+        s.ripples.splice(i, 1);
+        continue;
+      }
+      const rate = r.style === 'yin' ? 4.8 : 6.5;
+      r.radius = r.radius + (r.maxRadius - r.radius) * Math.min(1, dt * rate);
+    }
+    for (let i = s.particles.length - 1; i >= 0; i--) {
+      const p = s.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        s.particles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.94;
+      p.vy *= 0.94;
+      p.angle += p.spin * dt;
+    }
+    for (let i = s.callouts.length - 1; i >= 0; i--) {
+      const c = s.callouts[i];
+      c.life -= dt;
+      if (c.life <= 0) {
+        s.callouts.splice(i, 1);
+        continue;
+      }
+      c.y += c.vy * dt;
+      c.vy *= 0.96;
+    }
+  }
+}
