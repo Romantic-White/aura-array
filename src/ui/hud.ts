@@ -16,6 +16,7 @@ import { getSpiritIconDataUrl } from '../render/spiritGlyphs.ts';
 import { AuraArrayEngine } from '../sim/engine.ts';
 import { canAffordAnyMetaUpgrade, countTotalUpgradeLevels } from '../storage/meta.ts';
 import type { PassiveId, RingIndex, SlotRef, SpiritInstance } from '../types/game.ts';
+import { renderRichText } from './richText.ts';
 
 export interface HudCallbacks {
   onBenchPointerDown: (benchIndex: number, ev: PointerEvent) => void;
@@ -31,6 +32,7 @@ export class HudController {
   private lastLiveTickMs = 0;
   private helpOpen = false;
   private metaOpen = false;
+  private restartConfirmOpen = false;
   private lastHpText = '';
   private lastCtaText = '';
   private lastCtaSubText = '';
@@ -81,6 +83,7 @@ export class HudController {
   private readonly elPlayDock = document.getElementById('play-dock')!;
   private readonly elGalleryDock = document.getElementById('gallery-dock')!;
   private readonly elDockBenchCard = document.getElementById('dock-bench-card')!;
+  private readonly elBenchRuleHint = document.getElementById('bench-rule-hint')!;
   private readonly elBenchSlots = document.getElementById('bench-slots')!;
   private readonly elShopOffers = document.getElementById('shop-offers')!;
   private readonly elBtnMerge = document.getElementById('btn-merge') as HTMLButtonElement;
@@ -101,6 +104,10 @@ export class HudController {
     this.engine = engine;
     this.callbacks = callbacks;
     this.elVersionBadge.textContent = `v${APP_VERSION}`;
+    renderRichText(
+      this.elBenchRuleHint,
+      '凑 {3} 个同名免费 [三合一]（省灵石且返 {+1} 石）· 或选中花 [灵石] 直升'
+    );
     this.bindStaticEvents();
     this.buildGalleryCards();
     this.sync(true);
@@ -111,6 +118,7 @@ export class HudController {
       this.engine.audio.playClick();
       this.helpOpen = false;
       this.metaOpen = false;
+      this.restartConfirmOpen = false;
       this.engine.enterTitleHub(true);
       this.sync();
     });
@@ -155,12 +163,14 @@ export class HudController {
       this.engine.audio.playClick();
       this.helpOpen = false;
       this.metaOpen = false;
+      this.restartConfirmOpen = false;
       this.engine.restartTutorial();
       this.sync();
     });
     this.elBtnHelp.addEventListener('click', () => {
       this.engine.audio.playClick();
       this.metaOpen = false;
+      this.restartConfirmOpen = false;
       this.helpOpen = !this.helpOpen;
       this.syncModal();
     });
@@ -168,8 +178,8 @@ export class HudController {
       this.engine.audio.playClick();
       this.helpOpen = false;
       this.metaOpen = false;
-      this.engine.setupNewRun();
-      this.sync();
+      this.restartConfirmOpen = true;
+      this.syncModal();
     });
 
     this.elBtnMerge.addEventListener('click', () => {
@@ -198,12 +208,24 @@ export class HudController {
     });
 
     this.elModalBackdrop.addEventListener('click', (ev) => {
-      if (ev.target === this.elModalBackdrop && (this.helpOpen || this.metaOpen)) {
+      if (ev.target === this.elModalBackdrop && (this.helpOpen || this.metaOpen || this.restartConfirmOpen)) {
         this.helpOpen = false;
         this.metaOpen = false;
+        this.restartConfirmOpen = false;
         this.syncModal();
       }
     });
+  }
+
+  handleEscape(): boolean {
+    if (this.restartConfirmOpen || this.helpOpen || this.metaOpen) {
+      this.restartConfirmOpen = false;
+      this.helpOpen = false;
+      this.metaOpen = false;
+      this.syncModal();
+      return true;
+    }
+    return false;
   }
 
   private buildGalleryCards(): void {
@@ -584,7 +606,7 @@ export class HudController {
     this.elBtnPause.classList.toggle('is-on', s.paused);
 
     const muted = this.engine.audio.isMuted();
-    this.elBtnMute.textContent = muted ? '静音' : '清音';
+    this.elBtnMute.textContent = muted ? '🔇 静音' : '🔊 音效';
     this.elBtnMute.classList.toggle('is-on', !muted);
   }
 
@@ -659,36 +681,36 @@ export class HudController {
           active = syn.oppositions.length > 0;
           oneAway = !active && (innerCount > 0 || midCount > 0 || outerCount > 0);
           status = active ? `×${syn.oppositions.length} 道激光` : '180° 对角';
-          needHint = '在同环对面再放 1 枚';
-          benefit = '双灵间拉出激光切妖';
+          needHint = '同环对面再放 {1} 枚';
+          benefit = '双灵拉出 [激光] 切割妖潮';
           break;
         case 'triad':
           active = syn.triads.length > 0;
           oneAway = !active && (midEven === 2 || midOdd === 2);
           status = active ? `×${syn.triads.length} 阵域` : '中环隔位3枚';
-          needHint = '中环隔位再放 1 枚';
-          benefit = '群伤并加阵眼护盾';
+          needHint = '中环隔位再放 {1} 枚';
+          benefit = '持续群伤并赐 [阵眼护盾]';
           break;
         case 'quadrant':
           active = syn.quadrants.length > 0;
           oneAway = !active && (innerCount === 3 || outerEven === 3 || outerOdd === 3);
           status = active ? `×${syn.quadrants.length} 圣方` : '内环4/外环4';
-          needHint = innerCount === 3 ? '内环放满最后 1 枚' : '外环 90° 再放 1 枚';
-          benefit = '周期爆发四方震波';
+          needHint = innerCount === 3 ? '内环放满最后 {1} 枚' : '外环 {90°} 再放 {1} 枚';
+          benefit = '周期爆发 [四方震波] 清场';
           break;
         case 'hexagram':
           active = syn.hexagramActive;
           oneAway = !active && midCount === 5;
           status = active ? '星芒齐射' : `中环 ${midCount}/6`;
-          needHint = '中环再放满 1 枚';
-          benefit = '六芒星阵齐射飞剑';
+          needHint = '中环再放满 {1} 枚';
+          benefit = '六芒星阵 [齐射] [星芒飞剑]';
           break;
         case 'bagua':
           active = syn.baguaActive;
           oneAway = !active && outerCount === 7;
-          status = active ? '全阵提速增伤' : `外环 ${outerCount}/8`;
-          needHint = '外环再放满 1 枚';
-          benefit = '全阵攻速+30% 伤害+28%';
+          status = active ? '全阵增幅' : `外环 ${outerCount}/8`;
+          needHint = '外环再放满 {1} 枚';
+          benefit = '全阵 [提速] {+30%} · 伤害 {+28%}';
           break;
         case 'alignment':
           active = syn.alignmentCount > 0;
@@ -696,39 +718,39 @@ export class HudController {
           status = active ? `${syn.alignmentCount} 重交汇` : '三环各有器灵';
           needHint =
             innerCount === 0
-              ? '内环再放 1 枚'
+              ? '内环再放 {1} 枚'
               : midCount === 0
-                ? '中环再放 1 枚'
-                : '外环再放 1 枚';
-          benefit = '三环对齐齐射流星';
+                ? '中环再放 {1} 枚'
+                : '外环再放 {1} 枚';
+          benefit = '三环对齐 [齐射] 鎏金 [流星]';
           break;
         case 'taiji':
           active = syn.taijiActive;
           oneAway = !active && (syn.hasYin || syn.hasYang);
           status = active ? (syn.taijiPhase === 'yin' ? '太阴流转' : '太阳震荡') : '阴核 + 阳核';
-          needHint = syn.hasYin ? '再上「太极阳核」' : '再上「太极阴核」';
-          benefit = '阵眼太极聚怪+震爆';
+          needHint = syn.hasYin ? '再上 [太极阳核]' : '再上 [太极阴核]';
+          benefit = '[阵眼] 太极交替 [牵引] 与 [震荡]';
           break;
         case 'sword_array':
           active = syn.swordArrayActive;
           oneAway = !active && (syn.swordCount === 1 || syn.attackCount === 2);
           status = active ? `${syn.swordArrayCount} 剑齐发` : '3攻伐 / 2飞剑';
-          needHint = syn.swordCount === 1 ? '再上 1 枚「青瓷飞剑」' : '再上 1 枚攻伐器灵';
-          benefit = '阵眼定期齐发青瓷剑雨';
+          needHint = syn.swordCount === 1 ? '再上 {1} 枚 [青瓷飞剑]' : '再上 {1} 枚 [攻伐] 器灵';
+          benefit = '[阵眼] 定期齐发 [追踪] [飞剑]';
           break;
         case 'frost_thunder':
           active = syn.frostThunderActive;
           oneAway = !active && (syn.hasFrost || syn.hasThunder);
           status = active ? '碎霜链雷' : '玄冰 + 紫霄';
-          needHint = syn.hasFrost ? '再上「紫霄雷印」' : '再上「玄冰光环」';
-          benefit = '雷击冰缓怪引爆链爆';
+          needHint = syn.hasFrost ? '再上 [紫霄雷印]' : '再上 [玄冰光环]';
+          benefit = '[紫霄雷] 命中 [减速] 怪 [引爆] [链雷]';
           break;
         case 'flame_guard':
           active = syn.flameGuardActive;
           oneAway = !active && (syn.hasFire || syn.hasGuard);
           status = active ? '烈焰回灵' : '火系 + 护体';
-          needHint = syn.hasFire ? '再上玄盾或青莲' : '再上朱砂涌泉或炽焰星轮';
-          benefit = '护盾附流火并回血';
+          needHint = syn.hasFire ? '再上 [玄盾法印] 或 [青莲阵盘]' : '再上 [朱砂涌泉] 或 [炽焰星轮]';
+          benefit = '[护盾] 附 [流火] 且周期 [回血]';
           break;
       }
 
@@ -770,7 +792,7 @@ export class HudController {
 
         const sub = document.createElement('div');
         sub.className = 'synergy-sub';
-        sub.textContent = item.benefit;
+        renderRichText(sub, item.benefit);
 
         card.append(top, sub);
         this.elSynergyBadges.appendChild(card);
@@ -805,7 +827,7 @@ export class HudController {
 
         const need = document.createElement('div');
         need.className = 'synergy-sub';
-        need.textContent = item.needHint;
+        renderRichText(need, item.needHint);
 
         row.append(top, need);
         this.elSynergyBadges.appendChild(row);
@@ -906,7 +928,7 @@ export class HudController {
 
     const subEl = document.createElement('div');
     subEl.className = 'inspector-sub';
-    subEl.textContent = `${cat.name} · ${def.shortRole}`;
+    renderRichText(subEl, `${cat.name} · ${def.shortRole}`);
 
     headText.append(nameEl, subEl);
 
@@ -933,22 +955,37 @@ export class HudController {
 
     this.elInspectorCard.append(head, stats);
 
-    // Clear next-tier upgrade delta preview!
+    // Clear next-tier upgrade delta preview + economy hint!
     if (spirit.tier < 3 && upgradeCost !== null) {
       const nextTier = (spirit.tier + 1) as 2 | 3;
       const nextPower = Math.round(def.basePower * getTierPowerScale(nextTier));
       const nextCd = (def.cooldown * getTierCooldownScale(nextTier)).toFixed(2);
       const preview = document.createElement('div');
       preview.className = 'inspector-upgrade-preview';
-      preview.innerHTML = `
-        <strong>升至${nextTier === 2 ? '二阶' : '三阶仙器'}</strong>：威力 ${power} → <em>${nextPower}</em> · 间隔 ${cd}s → <em>${nextCd}s</em>
-        <div class="inspector-upgrade-note">${def.tierNote}</div>
-      `;
+
+      const line1 = document.createElement('div');
+      renderRichText(
+        line1,
+        `升至 [${nextTier === 2 ? '二阶' : '三阶仙器'}]：威力 {${power}} → {${nextPower}} · 间隔 {${cd}s} → {${nextCd}s}`
+      );
+
+      const line2 = document.createElement('div');
+      line2.className = 'inspector-upgrade-note';
+      renderRichText(line2, def.tierNote);
+
+      const line3 = document.createElement('div');
+      line3.className = 'inspector-econ-tip';
+      renderRichText(
+        line3,
+        `提示：凑齐 {3} 个同名 [三合一] 免费升阶且返 {+1} 石，比直升更省 [灵石]`
+      );
+
+      preview.append(line1, line2, line3);
       this.elInspectorCard.appendChild(preview);
     } else {
       const maxBadge = document.createElement('div');
       maxBadge.className = 'inspector-note';
-      maxBadge.textContent = `已臻三阶仙器圆满 · ${def.tierNote}`;
+      renderRichText(maxBadge, `已臻 [三阶仙器] 圆满 · ${def.tierNote}`);
       this.elInspectorCard.appendChild(maxBadge);
     }
 
@@ -1127,8 +1164,8 @@ export class HudController {
         btn.classList.add('tutorial-spotlight');
         highlightedShop = true;
       }
-      const nextUpgCost = Math.round(def.cost * (offer.tier === 1 ? 2 : 3.5));
-      btn.dataset.tip = `${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${CATEGORY_LABELS[def.category].name} · ${def.shortRole}）：${def.description} 招募花费 ${offer.cost} 灵石；场上升阶需 ${nextUpgCost} 灵石（或凑齐 3 个同名免费合成）。`;
+      const nextUpgCost = Math.ceil(def.cost * (offer.tier === 1 ? 3.0 : 6.5));
+      btn.dataset.tip = `${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${CATEGORY_LABELS[def.category].name}）：${def.description} 招募花费 {${offer.cost}} [灵石]；凑 {3} 同名免费 [三合一] 更省钱（还返 {+1} 石），或花费 {${nextUpgCost}} [灵石] 直接升阶。`;
 
       const img = document.createElement('img');
       img.src = getSpiritIconDataUrl(offer.defId, offer.tier);
@@ -1157,10 +1194,18 @@ export class HudController {
       const roleLine = document.createElement('div');
       roleLine.className = 'shop-card-role';
       const comboHint = !offer.purchased ? this.getShopOfferComboHint(offer.defId, offer.tier) : null;
-      if (comboHint) {
-        roleLine.innerHTML = `<span>${def.shortRole}</span><em class="shop-combo-tag">${comboHint}</em>`;
+      if (offer.purchased) {
+        roleLine.textContent = '已收入器灵囊';
       } else {
-        roleLine.textContent = offer.purchased ? '已收入器灵囊' : def.shortRole;
+        const roleSpan = document.createElement('span');
+        renderRichText(roleSpan, def.shortRole);
+        roleLine.appendChild(roleSpan);
+        if (comboHint) {
+          const comboEl = document.createElement('em');
+          comboEl.className = 'shop-combo-tag';
+          comboEl.textContent = comboHint;
+          roleLine.appendChild(comboEl);
+        }
       }
 
       info.append(topLine, roleLine);
@@ -1195,7 +1240,13 @@ export class HudController {
   private syncModal(): void {
     const s = this.engine.state;
     this.elModalContent.innerHTML = '';
-    this.elModalContent.classList.remove('modal-panel-wide');
+    this.elModalContent.classList.remove('modal-panel-wide', 'modal-panel-compact');
+
+    if (this.restartConfirmOpen) {
+      this.elModalBackdrop.classList.remove('is-hidden');
+      this.renderRestartConfirmModal();
+      return;
+    }
 
     if (this.metaOpen) {
       this.elModalContent.classList.add('modal-panel-wide');
@@ -1313,14 +1364,14 @@ export class HudController {
 
       const desc = document.createElement('p');
       desc.className = 'meta-node-desc';
-      desc.textContent = def.summary;
+      renderRichText(desc, def.summary);
 
       const foot = document.createElement('div');
       foot.className = 'meta-node-foot';
 
       const curText = document.createElement('span');
       curText.className = 'meta-node-cur';
-      curText.textContent = def.effectText(lv);
+      renderRichText(curText, def.effectText(lv));
 
       const buyBtn = document.createElement('button');
       buyBtn.type = 'button';
@@ -1433,7 +1484,7 @@ export class HudController {
 
       const cDesc = document.createElement('div');
       cDesc.className = 'draft-card-desc';
-      cDesc.textContent = opt.description;
+      renderRichText(cDesc, opt.description);
 
       card.append(cTitle, cSub, cDesc);
       card.addEventListener('click', () => {
@@ -1542,6 +1593,55 @@ export class HudController {
     this.elModalContent.append(title, sub, daoBanner, stats, row);
   }
 
+  private renderRestartConfirmModal(): void {
+    const s = this.engine.state;
+    this.elModalContent.classList.add('modal-panel-compact');
+
+    const seal = document.createElement('div');
+    seal.className = 'confirm-seal';
+    seal.textContent = '重';
+
+    const title = document.createElement('h2');
+    title.className = 'modal-title';
+    title.textContent = '确认重新开始一局？';
+
+    const sub = document.createElement('p');
+    sub.className = 'modal-sub confirm-sub';
+    renderRichText(
+      sub,
+      `当前第 {${s.wave}} 波进度与场上布阵将会清空。若想带走本局 [道韵]，可先在「要诀」中提前结算。`
+    );
+
+    const row = document.createElement('div');
+    row.className = 'modal-btn-row';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.id = 'btn-restart-cancel';
+    cancelBtn.className = 'icon-btn btn-confirm-safe';
+    cancelBtn.textContent = '继续本局';
+    cancelBtn.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.restartConfirmOpen = false;
+      this.syncModal();
+    });
+
+    const confirmBtn = document.createElement('button');
+    confirmBtn.type = 'button';
+    confirmBtn.id = 'btn-restart-confirm';
+    confirmBtn.className = 'primary-cta cta-compact';
+    confirmBtn.textContent = '确认重开';
+    confirmBtn.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.restartConfirmOpen = false;
+      this.engine.setupNewRun();
+      this.sync();
+    });
+
+    row.append(cancelBtn, confirmBtn);
+    this.elModalContent.append(seal, title, sub, row);
+  }
+
   private renderHelpModal(): void {
     const title = document.createElement('h2');
     title.className = 'modal-title';
@@ -1549,27 +1649,46 @@ export class HudController {
 
     const sub = document.createElement('p');
     sub.className = 'modal-sub';
-    sub.textContent = '以三环几何运转驱使器灵，共鸣借势，主动落雷，御水墨妖潮于宣纸之上。';
+    renderRichText(sub, '三环运转驱使器灵，激活十重 [共鸣] 并唤 [阵眼天雷] 破万墨妖潮。');
 
     const grid = document.createElement('div');
     grid.className = 'help-grid';
-    grid.innerHTML = `
-      <div class="help-box">
-        <h4>布阵、天雷与局外修行</h4>
-        • <strong>布阵落子</strong>：布阵期拖拽或点选落子，空槽亮起金色共鸣提示；凑齐 3 枚同名同阶可<strong>三合一升阶</strong>。<br/>
-        • <strong>主动技「阵眼天雷」</strong>：演阵战斗中充能满后，<strong>点击画布任意位置</strong>或按 <code>Space</code> 召唤天雷重创墨妖并加速附近器灵！<br/>
-        • <strong>道韵修行</strong>：每局无论胜败皆可结算永久<strong>道韵</strong>，在首页或结算界面永久强化 8 大仙道节点。<br/>
-        • 快捷键：<code>Space</code> 开波/放天雷，<code>P</code> 暂停，<code>1</code>/<code>2</code> 倍速，<code>M</code> 静音，<code>Esc</code> 取消选中。
-      </div>
-      <div class="help-box">
-        <h4>十重几何与元素共鸣</h4>
-        • <strong>对角连携</strong>（180°相对）：织出流光丝线切割穿行墨妖。<br/>
-        • <strong>三才三角</strong>（中环隔位3位）：等边阵域持续群伤+阵眼护盾。<br/>
-        • <strong>四象方阵</strong>（内环4/4或外环90°4位）：四方震波清场。<br/>
-        • <strong>六合星芒</strong>（中环6/6）· <strong>八卦周天</strong>（外环8/8）：星芒剑雨 / 全阵提速增伤。<br/>
-        • <strong>三环交汇</strong> · <strong>阴阳合璧</strong> · <strong>万剑归宗</strong> · <strong>冰雷交织</strong> · <strong>流火护天</strong>：多重几何与元素联动！
-      </div>
-    `;
+
+    const makeHelpBox = (heading: string, bullets: string[]): HTMLElement => {
+      const box = document.createElement('div');
+      box.className = 'help-box';
+      const h4 = document.createElement('h4');
+      h4.textContent = heading;
+      box.appendChild(h4);
+
+      const list = document.createElement('ul');
+      list.className = 'help-list';
+      for (const b of bullets) {
+        const li = document.createElement('li');
+        renderRichText(li, b);
+        list.appendChild(li);
+      }
+      box.appendChild(list);
+      return box;
+    };
+
+    const leftBox = makeHelpBox('布阵、升阶与天雷', [
+      '点选或拖拽器灵免费移位/互换，悬停空位即预览可激活的 [共鸣]。',
+      '凑齐 {3} 个同名同阶自动免费 [三合一]（省 [灵石] 且返 {+1} 石），也可选中直接花灵石 [升阶]。',
+      '战斗中充能就绪，点击阵面或按 {Space} 释放 [阵眼天雷]，重创敌群并给附近器灵 [提速]。',
+      '每局结算自动发放永久 [道韵]，在 [道韵] 修行中永久强化全阵。',
+      '快捷键：{Space} 开波/天雷 · {P} 暂停 · {1}/{2} 倍速 · {M} 静音 · {Esc} 取消。',
+    ]);
+
+    const rightBox = makeHelpBox('十重几何与元素共鸣', [
+      '[对角连携]（同环 {180°}）：双灵拉出 [激光] 切割一切穿行墨妖。',
+      '[三才三角]（中环隔位 {3} 枚）：等边阵域持续群伤并赐 [阵眼护盾]。',
+      '[四象方阵]（内环 {4/4} 或外环 {90°} 四位）：周期爆发 [四方震波]。',
+      '[六合星芒]（中环 {6/6}）· [八卦周天]（外环 {8/8}）：齐射 [星芒飞剑] / 全阵 [提速] {+30%}。',
+      '[三环交汇] [阴阳合璧] [万剑归宗] [冰雷交织] [流火护天]：多元流派自由叠加！',
+    ]);
+
+    grid.append(leftBox, rightBox);
 
     const row = document.createElement('div');
     row.className = 'modal-btn-row';

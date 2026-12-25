@@ -748,7 +748,7 @@ export class AuraArrayEngine {
   getDirectUpgradeCost(spirit: SpiritInstance): number | null {
     if (spirit.tier >= 3) return null;
     const def = SPIRIT_MAP[spirit.defId];
-    return spirit.tier === 1 ? Math.round(def.cost * 2) : Math.round(def.cost * 3.5);
+    return spirit.tier === 1 ? Math.ceil(def.cost * 3.0) : Math.ceil(def.cost * 6.5);
   }
 
   upgradeSpiritAt(ref: SlotRef): boolean {
@@ -922,6 +922,7 @@ export class AuraArrayEngine {
       this.setSlotContent(consumeB, null);
 
       this.state.totalMerges += 1;
+      this.state.essence += 1; // 3-of-a-kind merge rebate bonus!
       mergedCount += 1;
       this.audio.playMerge(nextTier);
 
@@ -932,23 +933,21 @@ export class AuraArrayEngine {
           x: pos.x,
           y: pos.y,
           radius: 10,
-          maxRadius: 72,
+          maxRadius: 76,
           color,
-          life: 0.7,
-          maxLife: 0.7,
+          life: 0.72,
+          maxLife: 0.72,
           style: 'merge',
         });
-        this.spawnBurstParticles(pos.x, pos.y, PALETTE.gold, 22);
-        this.state.callouts.push({
-          x: pos.x,
-          y: pos.y - 16,
-          vy: -32,
-          text: `${SPIRIT_MAP[c.defId].name} 升至${nextTier}阶`,
-          color: PALETTE.gold,
-          life: 1.35,
-          maxLife: 1.35,
-          size: 13,
-        });
+        this.spawnBurstParticles(pos.x, pos.y, PALETTE.gold, 24);
+        this.pushSealCallout(
+          pos.x,
+          pos.y - 18,
+          `${SPIRIT_MAP[c.defId].name} 三合一升${nextTier}阶 (+1石)`,
+          PALETTE.gold,
+          13.5,
+          1.4
+        );
       }
     }
     if (mergedCount > 0) {
@@ -1154,8 +1153,8 @@ export class AuraArrayEngine {
       amount: essenceAmount,
       healAmount,
       title: `灵石锦囊 +${essenceAmount}`,
-      subtitle: `兼修阵眼 +${healAmount} 灵力`,
-      description: '获得充沛灵石以招募与刷新器灵，并温养阵眼灵力。',
+      subtitle: `兼修阵眼 +${healAmount} 血量`,
+      description: `立刻获得 {+${essenceAmount}} [灵石] 招募刷新，并为 [阵眼] [回血] {+${healAmount}}。`,
       accent: PALETTE.gold,
     });
 

@@ -1,3 +1,5 @@
+import { createRichFragment } from './richText.ts';
+
 const SHOW_DELAY_MS = 150;
 const VIEWPORT_MARGIN = 12;
 const TARGET_GAP = 10;
@@ -88,7 +90,7 @@ export function initGameTooltip(): void {
 
       const body = document.createElement('div');
       body.className = 'game-tooltip-body';
-      body.textContent = bodyText;
+      body.appendChild(createRichFragment(bodyText));
 
       tipEl.append(head, body);
     } else {
@@ -100,7 +102,7 @@ export function initGameTooltip(): void {
       dot.setAttribute('aria-hidden', 'true');
 
       const span = document.createElement('span');
-      span.textContent = rawText;
+      span.appendChild(createRichFragment(rawText));
 
       row.append(dot, span);
       tipEl.appendChild(row);

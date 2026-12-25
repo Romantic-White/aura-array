@@ -1646,6 +1646,127 @@ body {
   padding: 16px 22px 16px;
 }
 
+.modal-panel.modal-panel-compact {
+  width: min(440px, 94vw);
+  text-align: center;
+  border-top: 4px solid var(--cinnabar);
+}
+
+.confirm-seal {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 10px;
+  border-radius: 10px;
+  background: var(--cinnabar);
+  color: #fffaf0;
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 0 0 2px rgba(255, 250, 240, 0.5), 0 4px 12px rgba(201, 74, 56, 0.25);
+}
+
+.confirm-sub {
+  line-height: 1.7;
+  margin-bottom: 20px !important;
+}
+
+.btn-confirm-safe {
+  height: 40px;
+  padding: 0 20px !important;
+  font-size: 14px !important;
+  border-color: rgba(60, 148, 135, 0.55) !important;
+  color: #1f6b5f !important;
+  background: linear-gradient(180deg, #fffefb 0%, #eef7f4 100%) !important;
+}
+
+.btn-confirm-safe:hover {
+  border-color: var(--celadon) !important;
+  background: #fffdf8 !important;
+}
+
+/* ==================== Rich Text Keyword Badges & Stat Numbers ==================== */
+.kw {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  margin: 0 1.5px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  font-family: var(--font-serif);
+  font-size: 0.92em;
+  font-weight: 700;
+  line-height: 1.38;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+
+.kw-thunder {
+  color: #51318a;
+  background: #f1eafc;
+  border-color: rgba(114, 79, 171, 0.52);
+}
+
+.kw-frost {
+  color: #215280;
+  background: #e9f3fb;
+  border-color: rgba(66, 118, 168, 0.5);
+}
+
+.kw-fire {
+  color: #a82e1e;
+  background: #fdeee9;
+  border-color: rgba(201, 74, 56, 0.52);
+}
+
+.kw-guard {
+  color: #1b6959;
+  background: #e8f6f2;
+  border-color: rgba(54, 145, 128, 0.5);
+}
+
+.kw-attack {
+  color: #7a500c;
+  background: #fbf3de;
+  border-color: rgba(186, 134, 42, 0.54);
+}
+
+.kw-amp {
+  color: #8b4b0e;
+  background: #fdf1e2;
+  border-color: rgba(198, 121, 42, 0.5);
+}
+
+.stat-val {
+  color: #a93221;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  padding: 0 1px;
+}
+
+.inspector-econ-tip {
+  font-size: 11px;
+  color: #6b4e1e;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(197, 144, 50, 0.32);
+  line-height: 1.45;
+}
+
+.help-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.help-list li {
+  line-height: 1.62;
+}
+
 /* ==================== Atmospheric Title Hub ==================== */
 .title-hub {
   position: fixed;

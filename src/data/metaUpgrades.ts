@@ -31,8 +31,8 @@ export const META_UPGRADES: MetaUpgradeDef[] = [
     maxLevel: 5,
     costs: [10, 18, 28, 42, 60],
     accent: PALETTE.gold,
-    summary: '每局开局额外获得 +4 灵石 / 级，更快成型高阶阵型。',
-    effectText: (lv) => (lv === 0 ? '未修行' : `开局灵石 +${lv * 4}`),
+    summary: '每局开局额外获得 {+4} [灵石] / 级，更快成型高阶阵型。',
+    effectText: (lv) => (lv === 0 ? '未修行' : `开局 [灵石] {+${lv * 4}}`),
   },
   {
     id: 'core_vitality',
@@ -42,8 +42,8 @@ export const META_UPGRADES: MetaUpgradeDef[] = [
     maxLevel: 5,
     costs: [10, 18, 28, 42, 60],
     accent: PALETTE.jade,
-    summary: '阵眼最大灵力 +25、每波结算自动回复 +5 灵力 / 级。',
-    effectText: (lv) => (lv === 0 ? '未修行' : `最大灵力 +${lv * 25} · 波次自愈 +${lv * 5}`),
+    summary: '[阵眼] 血量上限 {+25}，每波结算自动 [回血] {+5} / 级。',
+    effectText: (lv) => (lv === 0 ? '未修行' : `上限 {+${lv * 25}} · 波次 [回血] {+${lv * 5}}`),
   },
   {
     id: 'spirit_temper',
@@ -53,8 +53,8 @@ export const META_UPGRADES: MetaUpgradeDef[] = [
     maxLevel: 5,
     costs: [12, 22, 34, 50, 72],
     accent: PALETTE.cinnabar,
-    summary: '全场器灵基础伤害永久 +10% / 级，剑气与雷火更凌厉。',
-    effectText: (lv) => (lv === 0 ? '未修行' : `全器灵伤害 +${lv * 10}%`),
+    summary: '全场器灵基础伤害永久 {+10%} / 级，[剑气] 与雷火更猛。',
+    effectText: (lv) => (lv === 0 ? '未修行' : `全器灵伤害 {+${lv * 10}%}`),
   },
   {
     id: 'celestial_tempo',
@@ -64,8 +64,8 @@ export const META_UPGRADES: MetaUpgradeDef[] = [
     maxLevel: 5,
     costs: [12, 22, 34, 50, 72],
     accent: PALETTE.celadon,
-    summary: '全场器灵施法速度与三环运转速度 +8% / 级。',
-    effectText: (lv) => (lv === 0 ? '未修行' : `施法与转速 +${lv * 8}%`),
+    summary: '全场器灵 [提速] 且三环转速永久 {+8%} / 级。',
+    effectText: (lv) => (lv === 0 ? '未修行' : `[提速] 与转速 {+${lv * 8}%}`),
   },
   {
     id: 'synergy_mastery',
@@ -75,8 +75,8 @@ export const META_UPGRADES: MetaUpgradeDef[] = [
     maxLevel: 5,
     costs: [14, 24, 38, 56, 80],
     accent: PALETTE.violet,
-    summary: '十重几何共鸣伤害与阵眼护盾输出 +15% / 级。',
-    effectText: (lv) => (lv === 0 ? '未修行' : `十重共鸣效能 +${lv * 15}%`),
+    summary: '十重几何 [共鸣] 伤害与 [护盾] 效能 {+15%} / 级。',
+    effectText: (lv) => (lv === 0 ? '未修行' : `十重 [共鸣] 效能 {+${lv * 15}%}`),
   },
   {
     id: 'thunder_attune',
@@ -86,11 +86,11 @@ export const META_UPGRADES: MetaUpgradeDef[] = [
     maxLevel: 5,
     costs: [10, 18, 30, 46, 65],
     accent: PALETTE.amber,
-    summary: '主动技「阵眼天雷」冷却 -0.45s、雷爆半径 +14、伤害 +24% / 级。',
+    summary: '[阵眼天雷] 冷却 {-0.45s}、雷爆半径 {+14}、伤害 {+24%} / 级。',
     effectText: (lv) =>
       lv === 0
         ? '未修行'
-        : `冷却 -${(lv * 0.45).toFixed(2)}s · 范围 +${lv * 14} · 伤害 +${lv * 24}%`,
+        : `冷却 {-${(lv * 0.45).toFixed(2)}s} · 范围 {+${lv * 14}} · 伤害 {+${lv * 24}%}`,
   },
   {
     id: 'fortune_shop',
@@ -100,9 +100,9 @@ export const META_UPGRADES: MetaUpgradeDef[] = [
     maxLevel: 3,
     costs: [16, 32, 54],
     accent: PALETTE.frost,
-    summary: '商坊直接刷出二阶器灵概率 +10% / 级，并降低换一批灵石消耗。',
+    summary: '商坊直出 [二阶] 器灵概率 {+10%} / 级，换一批费用 {-1}。',
     effectText: (lv) =>
-      lv === 0 ? '未修行' : `二阶直出 +${lv * 10}% · 刷新减费 ${Math.min(1, lv)}`,
+      lv === 0 ? '未修行' : `[二阶] 直出 {+${lv * 10}%} · 刷新减费 {${Math.min(1, lv)}}`,
   },
   {
     id: 'opening_relic',
@@ -112,15 +112,15 @@ export const META_UPGRADES: MetaUpgradeDef[] = [
     maxLevel: 3,
     costs: [20, 40, 68],
     accent: PALETTE.cinnabar,
-    summary: 'Lv1 开局赠阵道真言；Lv2 初始青瓷飞剑直升二阶；Lv3 额外再赠一枚奇遇真言！',
+    summary: '{Lv1} 赠 [阵道真言]；{Lv2} 初始 [飞剑] 直升 [二阶]；{Lv3} 再赠 {1} 枚！',
     effectText: (lv) =>
       lv === 0
         ? '未修行'
         : lv === 1
-          ? '开局赠 1 枚阵道真言'
+          ? '开局赠 {1} 枚 [阵道真言]'
           : lv === 2
-            ? '赠真言 + 初始飞剑升二阶'
-            : '赠 2 枚真言 + 初始飞剑升二阶',
+            ? '赠真言 + 初始 [飞剑] 升 [二阶]'
+            : '赠 {2} 枚真言 + 初始 [飞剑] 升 [二阶]',
   },
 ];
 

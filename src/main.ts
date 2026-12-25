@@ -211,6 +211,9 @@ function bootstrap(): void {
       audio.toggleMute();
       engine.state.uiVersion += 1;
     } else if (ev.key === 'Escape') {
+      if (hud.handleEscape()) {
+        return;
+      }
       if (engine.state.selectedSlot) {
         engine.state.selectedSlot = null;
         engine.state.uiVersion += 1;
