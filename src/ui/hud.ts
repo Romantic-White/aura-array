@@ -41,6 +41,7 @@ import type { EnemyKind, PassiveId, RingIndex, SlotRef, SpiritInstance } from '.
 import { CodexModalController, type CodexTabId } from './codexModal.ts';
 import { LeaderboardModalController } from './leaderboardModal.ts';
 import { renderRichText } from './richText.ts';
+import { SaveModalController } from './saveModal.ts';
 
 export interface HudCallbacks {
   onBenchPointerDown: (benchIndex: number, ev: PointerEvent) => void;
@@ -59,10 +60,12 @@ export class HudController {
   private restartConfirmOpen = false;
   private codexOpen = false;
   private leaderboardOpen = false;
+  private saveOpen = false;
   private moreMenuOpen = false;
   private pausedByCodex = false;
   private readonly codexModal: CodexModalController;
   private readonly leaderboardModal: LeaderboardModalController;
+  private readonly saveModal: SaveModalController;
   private lastHpText = '';
   private lastEssenceVal = -1;
   private lastCtaText = '';
@@ -99,6 +102,7 @@ export class HudController {
   private readonly elBtnTopMore = document.getElementById('btn-top-more') as HTMLButtonElement;
   private readonly elTopMoreMenu = document.getElementById('top-more-menu')!;
   private readonly elBtnTopLeaderboard = document.getElementById('btn-top-leaderboard') as HTMLButtonElement;
+  private readonly elBtnTopSave = document.getElementById('btn-top-save') as HTMLButtonElement;
   private readonly elBtnExport = document.getElementById('btn-export') as HTMLButtonElement;
   private readonly elBtnCodex = document.getElementById('btn-codex') as HTMLButtonElement;
   private readonly elBtnTutorial = document.getElementById('btn-tutorial') as HTMLButtonElement;
@@ -139,6 +143,15 @@ export class HudController {
       () => this.closeLeaderboard(),
       () => this.engine.audio.playClick()
     );
+    this.saveModal = new SaveModalController(
+      () => this.closeSaveModal(),
+      () => this.engine.audio.playClick(),
+      () => {
+        this.engine.reloadPersistentProfile();
+        this.engine.audio.playMetaUpgrade();
+        this.sync(true);
+      }
+    );
     this.elVersionBadge.textContent = `v${APP_VERSION}`;
     renderRichText(
       this.elBenchRuleHint,
@@ -153,6 +166,7 @@ export class HudController {
     this.metaOpen = false;
     this.restartConfirmOpen = false;
     this.leaderboardOpen = false;
+    this.saveOpen = false;
     this.leaderboardModal.cleanup();
     if (!this.codexOpen) {
       if (this.engine.state.mode === 'play' && !this.engine.state.paused) {
@@ -172,7 +186,7 @@ export class HudController {
     if (!this.codexOpen) return;
     this.codexOpen = false;
     this.codexModal.stopPreview();
-    if (this.pausedByCodex && !this.leaderboardOpen) {
+    if (this.pausedByCodex && !this.leaderboardOpen && !this.saveOpen) {
       this.pausedByCodex = false;
       if (this.engine.state.mode === 'play') {
         this.engine.state.paused = false;
@@ -186,6 +200,7 @@ export class HudController {
     this.helpOpen = false;
     this.metaOpen = false;
     this.restartConfirmOpen = false;
+    this.saveOpen = false;
     if (this.codexOpen) {
       this.codexOpen = false;
       this.codexModal.stopPreview();
@@ -208,7 +223,46 @@ export class HudController {
     if (!this.leaderboardOpen) return;
     this.leaderboardOpen = false;
     this.leaderboardModal.cleanup();
-    if (this.pausedByCodex && !this.codexOpen) {
+    if (this.pausedByCodex && !this.codexOpen && !this.saveOpen) {
+      this.pausedByCodex = false;
+      if (this.engine.state.mode === 'play') {
+        this.engine.state.paused = false;
+      }
+    }
+    this.syncTopControls();
+    this.syncModal();
+  }
+
+  private openSaveModal(): void {
+    this.helpOpen = false;
+    this.metaOpen = false;
+    this.restartConfirmOpen = false;
+    if (this.codexOpen) {
+      this.codexOpen = false;
+      this.codexModal.stopPreview();
+    }
+    if (this.leaderboardOpen) {
+      this.leaderboardOpen = false;
+      this.leaderboardModal.cleanup();
+    }
+    if (!this.saveOpen) {
+      if (this.engine.state.mode === 'play' && !this.engine.state.paused) {
+        this.engine.state.paused = true;
+        this.pausedByCodex = true;
+      } else if (!this.pausedByCodex) {
+        this.pausedByCodex = false;
+      }
+      this.saveOpen = true;
+    }
+    this.saveModal.resetSession();
+    this.syncTopControls();
+    this.syncModal();
+  }
+
+  private closeSaveModal(): void {
+    if (!this.saveOpen) return;
+    this.saveOpen = false;
+    if (this.pausedByCodex && !this.codexOpen && !this.leaderboardOpen) {
       this.pausedByCodex = false;
       if (this.engine.state.mode === 'play') {
         this.engine.state.paused = false;
@@ -243,6 +297,7 @@ export class HudController {
       this.setMoreMenuOpen(false);
       this.closeCodex();
       this.closeLeaderboard();
+      this.closeSaveModal();
       this.helpOpen = false;
       this.metaOpen = false;
       this.restartConfirmOpen = false;
@@ -254,6 +309,12 @@ export class HudController {
       this.setMoreMenuOpen(false);
       this.engine.audio.playClick();
       this.openLeaderboard();
+    });
+
+    this.elBtnTopSave.addEventListener('click', () => {
+      this.setMoreMenuOpen(false);
+      this.engine.audio.playClick();
+      this.openSaveModal();
     });
 
     this.elBtnSpeed.addEventListener('click', () => {
@@ -341,6 +402,10 @@ export class HudController {
           this.closeLeaderboard();
           return;
         }
+        if (this.saveOpen) {
+          this.closeSaveModal();
+          return;
+        }
         if (this.helpOpen || this.metaOpen || this.restartConfirmOpen) {
           this.helpOpen = false;
           this.metaOpen = false;
@@ -362,6 +427,10 @@ export class HudController {
     }
     if (this.leaderboardOpen) {
       this.closeLeaderboard();
+      return true;
+    }
+    if (this.saveOpen) {
+      this.closeSaveModal();
       return true;
     }
     if (this.restartConfirmOpen || this.helpOpen || this.metaOpen) {
@@ -574,6 +643,23 @@ export class HudController {
 
     secondaryRow.append(metaBtn, galleryBtn, lbBtn, helpBtn);
 
+    // Compact Save Transfer Bar (balanced beneath the 4-button secondary row)
+    const saveBarBtn = document.createElement('button');
+    saveBarBtn.type = 'button';
+    saveBarBtn.id = 'btn-title-save';
+    saveBarBtn.className = 'title-save-btn';
+    saveBarBtn.innerHTML = `
+      <span class="title-save-left">
+        <span class="title-save-seal" aria-hidden="true">档</span>
+        <strong>存档管理</strong>
+      </span>
+      <span class="title-save-sub">复制存档码 · 导出 / 导入文件（跨浏览器与手机端迁移）</span>
+    `;
+    saveBarBtn.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.openSaveModal();
+    });
+
     // Subtle poetic progression motif
     const loopStrip = document.createElement('div');
     loopStrip.className = 'title-loop-strip';
@@ -589,7 +675,7 @@ export class HudController {
     authorCredit.className = 'title-author-credit';
     authorCredit.textContent = 'by Romantic-White';
 
-    card.append(hero, statsStrip, primaryRow, secondaryRow, loopStrip, authorCredit);
+    card.append(hero, statsStrip, primaryRow, secondaryRow, saveBarBtn, loopStrip, authorCredit);
     this.elTitleHub.appendChild(card);
   }
 
@@ -868,7 +954,6 @@ export class HudController {
     const syn = s.synergy;
     const ampPct = Math.round(syn.triAmpMultiplier * 100);
 
-    const TIER_CIRCLES: Record<2 | 3 | 4 | 5, string> = { 2: '②', 3: '③', 4: '④', 5: '⑤' };
     const TIER_LEVELS: Array<2 | 3 | 4 | 5> = [2, 3, 4, 5];
 
     const activeGeoCount = GEO_FORMATION_ORDER.filter((id) => syn.geo[id].tier > 0).length;
@@ -1010,11 +1095,11 @@ export class HudController {
       }
     }
 
-    // 2. Active & 1-Step-Away Tiered Sets (② ③ ④ ⑤)
+    // 2. Active & 1-Step-Away Tiered Sets (2 / 3 / 4 / 5)
     if (activeOrNearTraits.length > 0) {
       const grp = document.createElement('div');
       grp.className = 'synergy-group-label';
-      grp.textContent = '流派 · 职能套装（Ⅰ/Ⅱ阶=1件 · Ⅲ阶=2件）';
+      grp.textContent = '流派 · 职能套装（Ⅲ阶计2件）';
       this.elSynergyBadges.appendChild(grp);
 
       for (const item of activeOrNearTraits) {
@@ -1041,16 +1126,6 @@ export class HudController {
 
         leftWrap.append(name, countPill);
 
-        const rightWrap = document.createElement('span');
-        rightWrap.className = 'trait-beads-wrap';
-
-        if (item.oneAway && item.nextThreshold) {
-          const nearTag = document.createElement('span');
-          nearTag.className = 'synergy-need-pill';
-          nearTag.textContent = `差1升${TIER_CIRCLES[item.nextThreshold as 2 | 3 | 4 | 5]}`;
-          rightWrap.appendChild(nearTag);
-        }
-
         const beads = document.createElement('span');
         beads.className = 'trait-tier-beads';
         for (const lvl of TIER_LEVELS) {
@@ -1061,13 +1136,20 @@ export class HudController {
           bead.textContent = String(lvl);
           beads.appendChild(bead);
         }
-        rightWrap.appendChild(beads);
 
-        top.append(leftWrap, rightWrap);
+        top.append(leftWrap, beads);
 
         const sub = document.createElement('div');
         sub.className = 'synergy-sub';
-        renderRichText(sub, item.summary);
+        if (item.oneAway && item.nextThreshold) {
+          const nearTag = document.createElement('span');
+          nearTag.className = 'synergy-need-pill';
+          nearTag.textContent = `差1升${item.nextThreshold}`;
+          sub.appendChild(nearTag);
+        }
+        const summarySpan = document.createElement('span');
+        renderRichText(summarySpan, item.summary);
+        sub.appendChild(summarySpan);
 
         card.append(top, sub);
         this.elSynergyBadges.appendChild(card);
@@ -1374,7 +1456,6 @@ export class HudController {
     const syn = s.synergy;
     const def = SPIRIT_MAP[defId];
     const weight = getSpiritSetWeight(tier);
-    const TIER_CIRCLES: Record<2 | 3 | 4 | 5, string> = { 2: '②', 3: '③', 4: '④', 5: '⑤' };
 
     // 1. Completing a 3-of-a-kind merge is always highest priority
     let sameCount = 0;
@@ -1390,20 +1471,18 @@ export class HudController {
     const schoolState = syn.schools[def.school];
     if (schoolState.nextThreshold && schoolState.count + weight >= schoolState.nextThreshold) {
       const sDef = SCHOOL_SET_DEFS[def.school];
-      const nextCircle = TIER_CIRCLES[schoolState.nextThreshold as 2 | 3 | 4 | 5];
       return schoolState.tier === 0
-        ? `✦ 激活${sDef.name} ${nextCircle}`
-        : `✦ 升${sDef.name} ${nextCircle}`;
+        ? `✦ 激活${sDef.name}${schoolState.nextThreshold}件`
+        : `✦ 升${sDef.name}${schoolState.nextThreshold}件`;
     }
 
     // 3. Check if adding this spirit crosses a Role set threshold (2 / 3 / 4 / 5)
     const roleState = syn.roles[def.role];
     if (roleState.nextThreshold && roleState.count + weight >= roleState.nextThreshold) {
       const rDef = ROLE_SET_DEFS[def.role];
-      const nextCircle = TIER_CIRCLES[roleState.nextThreshold as 2 | 3 | 4 | 5];
       return roleState.tier === 0
-        ? `✦ 激活${rDef.name} ${nextCircle}`
-        : `✦ 升${rDef.name} ${nextCircle}`;
+        ? `✦ 激活${rDef.name}${roleState.nextThreshold}件`
+        : `✦ 升${rDef.name}${roleState.nextThreshold}件`;
     }
 
     return null;
@@ -1448,7 +1527,7 @@ export class HudController {
       const schoolDef = SCHOOL_SET_DEFS[def.school];
       const roleDef = ROLE_SET_DEFS[def.role];
       const nextUpgCost = Math.ceil(def.cost * (offer.tier === 1 ? 3.0 : 6.5));
-      btn.dataset.tip = `${isWished ? '★ 心愿追牌目标 · ' : ''}${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${schoolDef.name}·${roleDef.name}）：${def.description} 招募花费 ${offer.cost} 灵石；套装计 ${getSpiritSetWeight(offer.tier)} 件（Ⅲ阶计 2 件）；凑 3 同名免费三合一返 +1 石，或花 ${nextUpgCost} 灵石直升。`;
+      btn.dataset.tip = `${isWished ? '★ 关注目标 · ' : ''}${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${schoolDef.name}·${roleDef.name}）：${def.description} 招募花费 ${offer.cost} 灵石；套装计 ${getSpiritSetWeight(offer.tier)} 件（Ⅲ阶计 2 件）；凑 3 同名免费三合一返 +1 石，或花 ${nextUpgCost} 灵石直升。`;
 
       const img = document.createElement('img');
       img.src = getSpiritIconDataUrl(offer.defId, offer.tier);
@@ -1537,7 +1616,7 @@ export class HudController {
     if (wishlist.length > 0) {
       const label = document.createElement('span');
       label.className = 'wish-bar-label';
-      label.textContent = '★ 追牌';
+      label.textContent = '★ 关注';
       label.dataset.tip = '已关注器灵：商坊刷出时会鎏金高亮，点击下方小图标可立刻取消关注';
 
       const iconsWrap = document.createElement('div');
@@ -1596,7 +1675,8 @@ export class HudController {
       'modal-panel-wide',
       'modal-panel-compact',
       'modal-panel-codex',
-      'modal-panel-leaderboard'
+      'modal-panel-leaderboard',
+      'modal-panel-save'
     );
 
     if (this.codexOpen) {
@@ -1608,6 +1688,12 @@ export class HudController {
     if (this.leaderboardOpen) {
       this.elModalBackdrop.classList.remove('is-hidden');
       this.leaderboardModal.renderInto(this.elModalContent);
+      return;
+    }
+
+    if (this.saveOpen) {
+      this.elModalBackdrop.classList.remove('is-hidden');
+      this.saveModal.renderInto(this.elModalContent);
       return;
     }
 

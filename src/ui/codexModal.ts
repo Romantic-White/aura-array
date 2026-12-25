@@ -213,9 +213,9 @@ export class CodexModalController {
     footHint.className = 'codex-footer-hint';
     footHint.textContent =
       this.activeTab === 'formations'
-        ? '提示：点击「★ 追踪本阵器灵」可在商坊刷出对应器灵时鎏金高亮；关靶标可静止查器灵'
+        ? '提示：点击「★ 关注本阵器灵」可在商坊刷出对应器灵时鎏金高亮；关靶标可静止查器灵'
         : this.activeTab === 'spirits'
-          ? '提示：点「☆ 关注追牌」即可在招募商坊鎏金高亮该器灵，并在商坊底部一键取消关注'
+          ? '提示：点「☆ 关注」即可在招募商坊鎏金高亮该器灵，并在商坊底部一键取消关注'
           : this.activeTab === 'enemies'
             ? '提示：每 3 波轮换一尊巨型墨印首领，破印额外赏 +6 永久道韵；藏宝匣及时集火爆灵石雨'
             : '提示：按 Esc 或点击「返回」立即回到先前画面，实战中打开会自动暂停';
@@ -360,10 +360,10 @@ export class CodexModalController {
       const currentWish = new Set(loadWishlist());
       const allTracked =
         presetSpiritIds.length > 0 && presetSpiritIds.every((id) => currentWish.has(id));
-      btn.textContent = allTracked ? '✓ 已追踪本阵' : '★ 追踪本阵器灵';
+      btn.textContent = allTracked ? '✓ 已关注本阵' : '★ 关注本阵器灵';
       btn.classList.toggle('is-wish-active', allTracked);
       btn.dataset.tip = allTracked
-        ? `已将本阵全部 ${presetSpiritIds.length} 种器灵加入商坊心愿追牌，再点可取消追踪本阵`
+        ? `已将本阵全部 ${presetSpiritIds.length} 种器灵加入关注，再点可取消关注本阵`
         : `一键关注本阵全部 ${presetSpiritIds.length} 种器灵（${presetSpiritIds.map((id) => SPIRIT_MAP[id].name).join('、')}），招募商坊刷出时鎏金高亮！`;
     };
 
@@ -732,10 +732,10 @@ export class CodexModalController {
     wishBtn.type = 'button';
     wishBtn.id = 'btn-codex-wish-spirit';
     wishBtn.className = `codex-wish-btn${isActiveWished ? ' is-wish-active' : ''}`;
-    wishBtn.textContent = isActiveWished ? '★ 已关注' : '☆ 关注追牌';
+    wishBtn.textContent = isActiveWished ? '★ 已关注' : '☆ 关注';
     wishBtn.dataset.tip = isActiveWished
-      ? '已加入心愿追牌，招募商坊刷出时将鎏金高亮；点击取消关注'
-      : '加入心愿追牌后，招募商坊刷出该器灵将鎏金高亮提醒';
+      ? '已关注该器灵，招募商坊刷出时将鎏金高亮；点击取消关注'
+      : '关注后，招募商坊刷出该器灵将鎏金高亮提醒';
     wishBtn.addEventListener('click', () => {
       this.playClick();
       toggleWishlistSpirit(def.id);
@@ -1154,7 +1154,7 @@ export class CodexModalController {
       const bead = document.createElement('span');
       bead.className = 'trait-bead is-lit';
       bead.style.setProperty('--syn-color', color);
-      bead.textContent = TIER_CIRCLES[t.tier];
+      bead.textContent = String(t.tier);
       const txt = document.createElement('span');
       renderRichText(txt, `${t.name}：${t.detail}`);
       row.append(bead, txt);

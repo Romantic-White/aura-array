@@ -246,6 +246,21 @@ export class AuraArrayEngine {
     return true;
   }
 
+  /**
+   * Reloads persistent localStorage state immediately after a save import,
+   * updating live meta bonuses, thunder cooldown cap, tutorial flag, and HUD revision.
+   */
+  reloadPersistentProfile(): void {
+    this.meta = loadMetaProfile();
+    const s = this.state;
+    s.thunderMaxCooldown = this.getEffectiveThunderMaxCooldown();
+    if (readTutorialDone() && s.tutorialStep > 0) {
+      s.tutorialStep = 0;
+    }
+    evaluateSynergies(s);
+    this.bumpUi();
+  }
+
   private createInitialState(): GameState {
     const bonuses = computeMetaBonuses(this.meta);
     return {
