@@ -86,9 +86,9 @@ export class CanvasRenderer {
     }
 
     this.centerX = this.cssWidth / 2;
-    this.centerY = this.cssHeight / 2;
+    this.centerY = this.cssHeight * 0.495;
     const minSide = Math.min(this.cssWidth, this.cssHeight);
-    this.worldScale = (minSide * 0.436) / WORLD_RADIUS;
+    this.worldScale = (minSide * 0.432) / WORLD_RADIUS;
   }
 
   clientToWorld(clientX: number, clientY: number): { x: number; y: number } {
@@ -98,6 +98,28 @@ export class CanvasRenderer {
     return {
       x: (sx - this.centerX) / this.worldScale,
       y: (sy - this.centerY) / this.worldScale,
+    };
+  }
+
+  worldToClient(worldX: number, worldY: number): { x: number; y: number } {
+    const rect = this.canvas.getBoundingClientRect();
+    return {
+      x: rect.left + this.centerX + worldX * this.worldScale,
+      y: rect.top + this.centerY + worldY * this.worldScale,
+    };
+  }
+
+  getRingSlotClientCenter(
+    state: GameState,
+    ringIndex: RingIndex,
+    slotIndex: number
+  ): { x: number; y: number; radius: number } {
+    const pos = getSlotPosition(state.rings[ringIndex], slotIndex);
+    const pt = this.worldToClient(pos.x, pos.y);
+    return {
+      x: pt.x,
+      y: pt.y,
+      radius: 26 * this.worldScale,
     };
   }
 
@@ -1112,15 +1134,15 @@ export class CanvasRenderer {
           ctx.arc(0, 0, isTutorialTarget ? 3.5 : 2.6, 0, TAU);
           ctx.fill();
 
-          // Crisp floating synergy mini-badge above hinted slot
-          if (hint || isTutorialTarget) {
-            const label = isTutorialTarget ? '落子·成对角' : hint!.label;
-            const badgeColor = isTutorialTarget ? PALETTE.cinnabar : hint!.color;
+          // Crisp floating synergy mini-badge above hinted slot (skip duplicate badge during Step 1 overlay)
+          if (hint && !isTutorialTarget) {
+            const label = hint.label;
+            const badgeColor = hint.color;
             ctx.font = '700 10.5px "Noto Serif SC", "Songti SC", sans-serif';
             const tw = ctx.measureText(label).width;
             const bw = tw + 12;
             const bh = 18;
-            const by = isTutorialTarget ? 25 : -24;
+            const by = -24;
             ctx.fillStyle = 'rgba(255, 253, 248, 0.96)';
             ctx.strokeStyle = badgeColor;
             ctx.lineWidth = 1.25;

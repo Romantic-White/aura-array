@@ -4,6 +4,7 @@ import { CanvasRenderer, type DragVisualState } from './render/canvasRenderer.ts
 import { AuraArrayEngine } from './sim/engine.ts';
 import type { SlotRef, SpiritInstance } from './types/game.ts';
 import { HudController } from './ui/hud.ts';
+import { TutorialOverlay } from './ui/tutorialOverlay.ts';
 
 interface ActivePointerDrag {
   from: SlotRef;
@@ -57,6 +58,8 @@ function bootstrap(): void {
       }
     },
   });
+
+  const tutorialOverlay = new TutorialOverlay(engine, renderer, () => hud.sync());
 
   function sameOptionalSlot(a: SlotRef | null, b: SlotRef | null): boolean {
     if (a === b) return true;
@@ -215,6 +218,7 @@ function bootstrap(): void {
 
     renderer.render(engine.state, dragVisual);
     hud.sync();
+    tutorialOverlay.update(engine.state, Boolean(activeDrag?.dragging), hud.isModalOpen());
     requestAnimationFrame(frame);
   }
 

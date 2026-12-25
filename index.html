@@ -18,7 +18,7 @@
           <div class="brand-group">
             <span class="brand-seal" aria-hidden="true">阵</span>
             <span class="brand-title">器灵布阵</span>
-            <span class="brand-version" id="app-version-badge">v0.2.0</span>
+            <span class="brand-version" id="app-version-badge">v0.2.1</span>
           </div>
           <div class="mode-switch" role="tablist" aria-label="玩法模式">
             <button type="button" class="mode-btn is-active" id="btn-mode-play">实战演阵</button>
@@ -88,38 +88,41 @@
           </section>
         </aside>
 
-        <!-- Right Floating Panel: Guided Tutorial + Spirit Inspector -->
+        <!-- Right Floating Panel: Spirit Inspector -->
         <aside class="side-panel side-right">
-          <section class="paper-card tutorial-card is-hidden" id="tutorial-card"></section>
           <section class="paper-card inspector-card is-hidden" id="inspector-card"></section>
         </aside>
       </main>
 
       <!-- Bottom Dock: Play Mode -->
       <footer class="bottom-dock" id="play-dock">
-        <div class="dock-section dock-bench">
-          <div class="dock-header">
-            <span class="dock-title">器灵囊</span>
-            <span class="dock-tip" id="bench-tip">拖拽或点选落子 · 同名三合一升阶</span>
-          </div>
-          <div class="bench-grid" id="bench-slots"></div>
-        </div>
-
-        <div class="dock-section dock-shop">
-          <div class="dock-header">
-            <span class="dock-title">招募器灵</span>
-            <div class="dock-actions-inline">
-              <button type="button" class="mini-btn" id="btn-merge">三合一升阶</button>
-              <button type="button" class="mini-btn" id="btn-automerge">自动升阶：关</button>
-              <button type="button" class="mini-btn" id="btn-reroll">换一批 (-2)</button>
+        <div class="dock-inner">
+          <div class="dock-section dock-shop">
+            <div class="dock-header">
+              <span class="dock-title">招募器灵</span>
+              <div class="dock-actions-inline">
+                <button type="button" class="mini-btn" id="btn-merge">三合一升阶</button>
+                <button type="button" class="mini-btn" id="btn-automerge">自动升阶：关</button>
+                <button type="button" class="mini-btn" id="btn-reroll">换一批 (-2)</button>
+              </div>
             </div>
+            <div class="shop-row" id="shop-offers"></div>
           </div>
-          <div class="shop-row" id="shop-offers"></div>
-        </div>
 
-        <div class="dock-section dock-cta">
-          <button type="button" class="primary-cta" id="btn-start-wave">开启演阵</button>
-          <div class="cta-sub" id="cta-sub-text">布阵期 · 随时调位与转向</div>
+          <div class="dock-section dock-bench" id="dock-bench-card">
+            <div class="dock-header">
+              <div class="dock-title-group">
+                <span class="dock-title dock-title-primary">器灵囊</span>
+                <span class="dock-tip-pill" id="bench-tip">拖入阵环或点击落子 · 同名三合一升阶</span>
+              </div>
+            </div>
+            <div class="bench-grid" id="bench-slots"></div>
+          </div>
+
+          <div class="dock-section dock-cta">
+            <button type="button" class="primary-cta" id="btn-start-wave">开启演阵</button>
+            <div class="cta-sub" id="cta-sub-text">布阵期 · 随时调位与转向</div>
+          </div>
         </div>
       </footer>
 
@@ -131,6 +134,9 @@
           <button type="button" class="primary-cta cta-compact" id="btn-gallery-export">导出阵图 PNG</button>
         </div>
       </footer>
+
+      <!-- Full-Screen Interactive Tutorial Overlay -->
+      <div class="tutorial-overlay is-hidden" id="tutorial-overlay" aria-live="polite"></div>
 
       <!-- Modal Backdrop -->
       <div class="modal-backdrop is-hidden" id="modal-backdrop">

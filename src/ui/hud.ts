@@ -58,11 +58,11 @@ export class HudController {
   private readonly elSynergyAmpHint = document.getElementById('synergy-amp-hint')!;
   private readonly elPassivesCard = document.getElementById('passives-card')!;
   private readonly elPassiveTags = document.getElementById('passive-tags')!;
-  private readonly elTutorialCard = document.getElementById('tutorial-card')!;
   private readonly elInspectorCard = document.getElementById('inspector-card')!;
 
   private readonly elPlayDock = document.getElementById('play-dock')!;
   private readonly elGalleryDock = document.getElementById('gallery-dock')!;
+  private readonly elDockBenchCard = document.getElementById('dock-bench-card')!;
   private readonly elBenchSlots = document.getElementById('bench-slots')!;
   private readonly elShopOffers = document.getElementById('shop-offers')!;
   private readonly elBtnMerge = document.getElementById('btn-merge') as HTMLButtonElement;
@@ -435,87 +435,14 @@ export class HudController {
     }
   }
 
+  isModalOpen(): boolean {
+    return !this.elModalBackdrop.classList.contains('is-hidden');
+  }
+
   private syncTutorial(): void {
     const s = this.engine.state;
     const step = s.mode === 'play' && s.phase === 'prep' ? s.tutorialStep : 0;
-
     this.elBtnStartWave.classList.toggle('tutorial-spotlight-cta', step === 4);
-
-    if (step === 0) {
-      this.elTutorialCard.classList.add('is-hidden');
-      this.elTutorialCard.innerHTML = '';
-      return;
-    }
-
-    const stepCopy: Record<1 | 2 | 3 | 4, { title: string; body: string }> = {
-      1: {
-        title: '① 落子成阵 · 激活共鸣',
-        body: '守护中央阵眼！先点底部发光器灵，再点轨道上的金色亮圈落子，立刻连出【对角连携】光线。',
-      },
-      2: {
-        title: '② 招募器灵 · 三合一升阶',
-        body: '用灵石招募更多器灵，3 枚同名器灵可【三合一升阶】，阵纹光效与威力都会大幅进化。',
-      },
-      3: {
-        title: '③ 调转三环 · 寻三环交汇',
-        body: '调顺/逆时针能让内、中、外三环器灵对准同一直线，触发【三环交汇】鎏金流星齐射。',
-      },
-      4: {
-        title: '④ 开启演阵 · 自动退敌',
-        body: '大阵已成！点击右下角【开启演阵】，观赏你的几何法阵自动退敌。',
-      },
-    };
-
-    const info = stepCopy[step];
-    this.elTutorialCard.classList.remove('is-hidden');
-    this.elTutorialCard.innerHTML = '';
-
-    const head = document.createElement('div');
-    head.className = 'tutorial-head';
-
-    const title = document.createElement('span');
-    title.className = 'tutorial-title';
-    title.textContent = info.title;
-
-    const dots = document.createElement('span');
-    dots.className = 'tutorial-dots';
-    for (let i = 1; i <= 4; i++) {
-      const dot = document.createElement('i');
-      dot.className = `tutorial-dot${i === step ? ' is-current' : i < step ? ' is-done' : ''}`;
-      dots.appendChild(dot);
-    }
-    head.append(title, dots);
-
-    const body = document.createElement('p');
-    body.className = 'tutorial-body';
-    body.textContent = info.body;
-
-    const actions = document.createElement('div');
-    actions.className = 'tutorial-actions';
-
-    const skipBtn = document.createElement('button');
-    skipBtn.type = 'button';
-    skipBtn.className = 'mini-btn';
-    skipBtn.textContent = '跳过引导';
-    skipBtn.addEventListener('click', () => {
-      this.engine.skipTutorial();
-      this.sync();
-    });
-    actions.appendChild(skipBtn);
-
-    if (step === 2 || step === 3) {
-      const nextBtn = document.createElement('button');
-      nextBtn.type = 'button';
-      nextBtn.className = 'mini-btn is-ready';
-      nextBtn.textContent = '下一步';
-      nextBtn.addEventListener('click', () => {
-        this.engine.advanceTutorialStep();
-        this.sync();
-      });
-      actions.appendChild(nextBtn);
-    }
-
-    this.elTutorialCard.append(head, body, actions);
   }
 
   private syncPassives(): void {
@@ -624,6 +551,12 @@ export class HudController {
     const s = this.engine.state;
     this.elBenchSlots.innerHTML = '';
 
+    const hasUnplacedInPrep =
+      s.mode === 'play' && s.phase === 'prep' && s.bench.some((item) => item !== null);
+    this.elDockBenchCard.classList.toggle('has-unplaced', hasUnplacedInPrep);
+
+    const firstBenchIdx = s.bench.findIndex((item) => item !== null);
+
     s.bench.forEach((sp, index) => {
       const slotEl = document.createElement('div');
       slotEl.className = 'bench-slot';
@@ -631,8 +564,9 @@ export class HudController {
 
       const isSelected = s.selectedSlot?.kind === 'bench' && s.selectedSlot.index === index;
       if (sp) slotEl.classList.add('has-spirit');
+      if (sp && hasUnplacedInPrep) slotEl.classList.add('is-ready-prep');
       if (isSelected) slotEl.classList.add('is-selected');
-      if (s.mode === 'play' && s.phase === 'prep' && s.tutorialStep === 1 && index === 0 && sp) {
+      if (s.mode === 'play' && s.phase === 'prep' && s.tutorialStep === 1 && index === firstBenchIdx && sp) {
         slotEl.classList.add('tutorial-spotlight');
       }
 
