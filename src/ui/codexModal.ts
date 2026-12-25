@@ -7,7 +7,7 @@ import {
   SYNERGY_CODEX_RICH_DESC,
 } from '../data/codex.ts';
 import { GALLERY_PRESETS } from '../data/gallery.ts';
-import { CATEGORY_LABELS, TIER_NAMES } from '../data/palette.ts';
+import { CATEGORY_LABELS, RING_CONFIGS, TIER_NAMES } from '../data/palette.ts';
 import {
   SPIRIT_DEFS,
   SPIRIT_MAP,
@@ -201,13 +201,19 @@ export class CodexModalController {
     canvas.id = 'codex-preview-canvas';
 
     const livePill = document.createElement('span');
-    livePill.className = 'codex-live-pill';
-    livePill.textContent = '实时旋转演武';
+    livePill.className = `codex-live-pill${this.previewTargets ? '' : ' is-static'}`;
+    livePill.textContent = this.previewTargets
+      ? '实时旋转演武 · 悬停查器灵'
+      : '已静止检视 · 悬停查器灵';
 
     const synStrip = document.createElement('div');
     synStrip.className = 'codex-stage-synergies';
 
-    canvasFrame.append(canvas, livePill, synStrip);
+    const hoverTip = document.createElement('div');
+    hoverTip.className = 'codex-hover-tip is-hidden';
+    hoverTip.id = 'codex-hover-tip';
+
+    canvasFrame.append(canvas, livePill, synStrip, hoverTip);
 
     // Info + controls strip beneath canvas
     const infoBar = document.createElement('div');
@@ -226,22 +232,45 @@ export class CodexModalController {
     const actions = document.createElement('div');
     actions.className = 'codex-stage-actions';
 
+    const freezePreviewFormation = (engine: AuraArrayEngine): void => {
+      const st = engine.state;
+      st.enemies = [];
+      st.projectiles = [];
+      st.bolts = [];
+      st.ripples = [];
+      st.inkSplatters = [];
+      st.phantomSwords = [];
+      st.particles = [];
+      st.callouts = [];
+      st.synergy.alignmentRays = [];
+      for (const ring of st.rings) {
+        for (const sp of ring.slots) {
+          if (sp) sp.castFlash = 0;
+        }
+      }
+    };
+
     const targetBtn = document.createElement('button');
     targetBtn.type = 'button';
     targetBtn.id = 'btn-codex-targets';
     targetBtn.className = `icon-btn${this.previewTargets ? ' is-on' : ''}`;
-    targetBtn.textContent = this.previewTargets ? '演武靶标：开' : '纯净观阵：开';
+    targetBtn.textContent = this.previewTargets ? '演武靶标：开' : '演武靶标：关（已静止）';
+    targetBtn.dataset.tip = '关闭靶标后将停止旋转与发射，方便悬停查看阵中每枚器灵';
     targetBtn.addEventListener('click', () => {
       this.playClick();
       this.previewTargets = !this.previewTargets;
       if (this.previewEngine) {
         this.previewEngine.state.galleryTargets = this.previewTargets;
         if (!this.previewTargets) {
-          this.previewEngine.state.enemies = [];
+          freezePreviewFormation(this.previewEngine);
         }
       }
-      targetBtn.textContent = this.previewTargets ? '演武靶标：开' : '纯净观阵：开';
+      targetBtn.textContent = this.previewTargets ? '演武靶标：开' : '演武靶标：关（已静止）';
       targetBtn.classList.toggle('is-on', this.previewTargets);
+      livePill.textContent = this.previewTargets
+        ? '实时旋转演武 · 悬停查器灵'
+        : '已静止检视 · 悬停查器灵';
+      livePill.classList.toggle('is-static', !this.previewTargets);
     });
 
     const exportBtn = document.createElement('button');
@@ -268,6 +297,9 @@ export class CodexModalController {
     const prevEngine = new AuraArrayEngine(silentAudio);
     prevEngine.loadGalleryPreset(activePreset.id);
     prevEngine.state.galleryTargets = this.previewTargets;
+    if (!this.previewTargets) {
+      freezePreviewFormation(prevEngine);
+    }
     this.previewEngine = prevEngine;
 
     // Render active synergy badges into synStrip
@@ -280,12 +312,109 @@ export class CodexModalController {
     });
     this.previewResizeObserver.observe(canvasFrame);
 
+    // Pointer hover & click inspection for every placed spirit in the preview array
+    let lastHoverKey = '';
+    const hideHoverTip = (): void => {
+      lastHoverKey = '';
+      if (this.previewEngine) {
+        this.previewEngine.state.hoveredSlot = null;
+      }
+      canvas.style.cursor = 'default';
+      hoverTip.classList.add('is-hidden');
+    };
+
+    const updateHoverAt = (clientX: number, clientY: number): void => {
+      if (!this.previewEngine || !this.previewRenderer) return;
+      const world = this.previewRenderer.clientToWorld(clientX, clientY);
+      const hit = this.previewRenderer.hitTestRingSlot(this.previewEngine.state, world.x, world.y);
+      const spirit = hit ? this.previewEngine.getSlotContent(hit) : null;
+      if (!hit || hit.kind !== 'ring' || !spirit) {
+        hideHoverTip();
+        return;
+      }
+
+      this.previewEngine.state.hoveredSlot = hit;
+      canvas.style.cursor = 'pointer';
+
+      const def = SPIRIT_MAP[spirit.defId];
+      const key = `${hit.ring}_${hit.slot}_${spirit.defId}_${spirit.tier}`;
+      if (key !== lastHoverKey) {
+        lastHoverKey = key;
+        hoverTip.innerHTML = '';
+
+        const head = document.createElement('div');
+        head.className = 'codex-hover-head';
+
+        const icon = document.createElement('img');
+        icon.className = 'codex-hover-icon';
+        icon.src = getSpiritIconDataUrl(spirit.defId, spirit.tier);
+        icon.alt = def.name;
+
+        const titles = document.createElement('div');
+        titles.className = 'codex-hover-titles';
+        const nameRow = document.createElement('div');
+        nameRow.className = 'codex-hover-name';
+        nameRow.textContent = `${def.name} · ${TIER_NAMES[spirit.tier]}`;
+
+        const metaRow = document.createElement('div');
+        metaRow.className = 'codex-hover-meta';
+        metaRow.textContent = `${CATEGORY_LABELS[def.category]} · ${RING_CONFIGS[hit.ring].name} · 招募 ${def.cost} 灵石`;
+        titles.append(nameRow, metaRow);
+        head.append(icon, titles);
+
+        const roleEl = document.createElement('div');
+        roleEl.className = 'codex-hover-role';
+        renderRichText(roleEl, def.shortRole);
+
+        const footEl = document.createElement('div');
+        footEl.className = 'codex-hover-foot';
+        footEl.textContent = '点击查看该器灵完整档案 →';
+
+        hoverTip.append(head, roleEl, footEl);
+        hoverTip.classList.remove('is-hidden');
+      }
+
+      // Position card cleanly inside canvasFrame without clipping
+      const frameRect = canvasFrame.getBoundingClientRect();
+      const tipW = hoverTip.offsetWidth || 226;
+      const tipH = hoverTip.offsetHeight || 96;
+      const pad = 10;
+      let left = clientX - frameRect.left + 16;
+      let top = clientY - frameRect.top - tipH * 0.5;
+      if (left + tipW + pad > frameRect.width) {
+        left = clientX - frameRect.left - tipW - 16;
+      }
+      left = Math.max(pad, Math.min(frameRect.width - tipW - pad, left));
+      top = Math.max(40, Math.min(frameRect.height - tipH - pad, top));
+      hoverTip.style.left = `${Math.round(left)}px`;
+      hoverTip.style.top = `${Math.round(top)}px`;
+    };
+
+    canvas.addEventListener('pointermove', (ev) => {
+      updateHoverAt(ev.clientX, ev.clientY);
+    });
+    canvas.addEventListener('pointerleave', hideHoverTip);
+    canvas.addEventListener('click', (ev) => {
+      if (!this.previewEngine || !this.previewRenderer) return;
+      const world = this.previewRenderer.clientToWorld(ev.clientX, ev.clientY);
+      const hit = this.previewRenderer.hitTestRingSlot(this.previewEngine.state, world.x, world.y);
+      const spirit = hit ? this.previewEngine.getSlotContent(hit) : null;
+      if (!spirit) return;
+      this.playClick();
+      this.activeTab = 'spirits';
+      this.activeCategory = 'all';
+      this.activeSpiritId = spirit.defId;
+      this.renderInto(modalRoot);
+    });
+
     this.lastFrameTs = performance.now();
     const tick = (ts: number): void => {
       if (!this.previewEngine || !this.previewRenderer) return;
       const dt = Math.min(0.05, Math.max(0.001, (ts - this.lastFrameTs) / 1000));
       this.lastFrameTs = ts;
-      this.previewEngine.step(dt);
+      if (this.previewTargets) {
+        this.previewEngine.step(dt);
+      }
       this.previewRenderer.render(this.previewEngine.state, null);
       this.previewRafId = window.requestAnimationFrame(tick);
     };
