@@ -1,4 +1,3 @@
-import { GALLERY_PRESETS } from '../data/gallery.ts';
 import { META_UPGRADES, getMetaUpgradeCost } from '../data/metaUpgrades.ts';
 import {
   APP_VERSION,
@@ -16,6 +15,7 @@ import { getSpiritIconDataUrl } from '../render/spiritGlyphs.ts';
 import { AuraArrayEngine } from '../sim/engine.ts';
 import { canAffordAnyMetaUpgrade, countTotalUpgradeLevels } from '../storage/meta.ts';
 import type { PassiveId, RingIndex, SlotRef, SpiritInstance } from '../types/game.ts';
+import { CodexModalController, type CodexTabId } from './codexModal.ts';
 import { renderRichText } from './richText.ts';
 
 export interface HudCallbacks {
@@ -33,6 +33,9 @@ export class HudController {
   private helpOpen = false;
   private metaOpen = false;
   private restartConfirmOpen = false;
+  private codexOpen = false;
+  private pausedByCodex = false;
+  private readonly codexModal: CodexModalController;
   private lastHpText = '';
   private lastCtaText = '';
   private lastCtaSubText = '';
@@ -49,26 +52,21 @@ export class HudController {
 
   private readonly elBtnHome = document.getElementById('btn-home') as HTMLButtonElement;
   private readonly elVersionBadge = document.getElementById('app-version-badge')!;
-  private readonly elTopModeSwitch = document.getElementById('top-mode-switch')!;
   private readonly elTopRightControls = document.getElementById('top-right-controls')!;
-  private readonly elBtnModePlay = document.getElementById('btn-mode-play') as HTMLButtonElement;
-  private readonly elBtnModeGallery = document.getElementById('btn-mode-gallery') as HTMLButtonElement;
 
   private readonly elTopStatusBar = document.getElementById('top-status-bar')!;
-  private readonly elTopGalleryBanner = document.getElementById('top-gallery-banner')!;
   private readonly elWaveText = document.getElementById('hud-wave-text')!;
   private readonly elWaveTitle = document.getElementById('hud-wave-title')!;
   private readonly elHpPill = document.getElementById('stat-hp-pill')!;
   private readonly elHpText = document.getElementById('hud-hp-text')!;
   private readonly elHpFill = document.getElementById('hud-hp-fill')!;
   private readonly elEssenceText = document.getElementById('hud-essence-text')!;
-  private readonly elGalleryName = document.getElementById('hud-gallery-name')!;
-  private readonly elGallerySub = document.getElementById('hud-gallery-sub')!;
 
   private readonly elBtnSpeed = document.getElementById('btn-speed') as HTMLButtonElement;
   private readonly elBtnPause = document.getElementById('btn-pause') as HTMLButtonElement;
   private readonly elBtnMute = document.getElementById('btn-mute') as HTMLButtonElement;
   private readonly elBtnExport = document.getElementById('btn-export') as HTMLButtonElement;
+  private readonly elBtnCodex = document.getElementById('btn-codex') as HTMLButtonElement;
   private readonly elBtnTutorial = document.getElementById('btn-tutorial') as HTMLButtonElement;
   private readonly elBtnHelp = document.getElementById('btn-help') as HTMLButtonElement;
   private readonly elBtnRestart = document.getElementById('btn-restart') as HTMLButtonElement;
@@ -81,7 +79,6 @@ export class HudController {
   private readonly elInspectorCard = document.getElementById('inspector-card')!;
 
   private readonly elPlayDock = document.getElementById('play-dock')!;
-  private readonly elGalleryDock = document.getElementById('gallery-dock')!;
   private readonly elDockBenchCard = document.getElementById('dock-bench-card')!;
   private readonly elBenchRuleHint = document.getElementById('bench-rule-hint')!;
   private readonly elBenchSlots = document.getElementById('bench-slots')!;
@@ -92,43 +89,65 @@ export class HudController {
   private readonly elBtnStartWave = document.getElementById('btn-start-wave') as HTMLButtonElement;
   private readonly elCtaSub = document.getElementById('cta-sub-text')!;
 
-  private readonly elGalleryPresets = document.getElementById('gallery-presets')!;
-  private readonly elBtnGalleryTargets = document.getElementById('btn-gallery-targets') as HTMLButtonElement;
-  private readonly elBtnGalleryExport = document.getElementById('btn-gallery-export') as HTMLButtonElement;
-  private readonly elBtnGalleryHome = document.getElementById('btn-gallery-home') as HTMLButtonElement;
-
   private readonly elModalBackdrop = document.getElementById('modal-backdrop')!;
   private readonly elModalContent = document.getElementById('modal-content')!;
 
   constructor(engine: AuraArrayEngine, callbacks: HudCallbacks) {
     this.engine = engine;
     this.callbacks = callbacks;
+    this.codexModal = new CodexModalController(
+      () => this.closeCodex(),
+      () => this.engine.audio.playClick()
+    );
     this.elVersionBadge.textContent = `v${APP_VERSION}`;
     renderRichText(
       this.elBenchRuleHint,
       '凑 {3} 个同名免费 [三合一]（省灵石且返 {+1} 石）· 或选中花 [灵石] 直升'
     );
     this.bindStaticEvents();
-    this.buildGalleryCards();
     this.sync(true);
+  }
+
+  private openCodex(tab: CodexTabId = 'formations'): void {
+    this.helpOpen = false;
+    this.metaOpen = false;
+    this.restartConfirmOpen = false;
+    if (!this.codexOpen) {
+      if (this.engine.state.mode === 'play' && !this.engine.state.paused) {
+        this.engine.state.paused = true;
+        this.pausedByCodex = true;
+      } else {
+        this.pausedByCodex = false;
+      }
+      this.codexOpen = true;
+    }
+    this.codexModal.setInitialTab(tab);
+    this.syncTopControls();
+    this.syncModal();
+  }
+
+  private closeCodex(): void {
+    if (!this.codexOpen) return;
+    this.codexOpen = false;
+    this.codexModal.stopPreview();
+    if (this.pausedByCodex) {
+      this.pausedByCodex = false;
+      if (this.engine.state.mode === 'play') {
+        this.engine.state.paused = false;
+      }
+    }
+    this.syncTopControls();
+    this.syncModal();
   }
 
   private bindStaticEvents(): void {
     this.elBtnHome.addEventListener('click', () => {
       this.engine.audio.playClick();
+      this.closeCodex();
       this.helpOpen = false;
       this.metaOpen = false;
       this.restartConfirmOpen = false;
       this.engine.enterTitleHub(true);
-      this.sync();
-    });
-
-    this.elBtnModePlay.addEventListener('click', () => {
-      this.engine.setMode('play');
-      this.sync();
-    });
-    this.elBtnModeGallery.addEventListener('click', () => {
-      this.engine.setMode('gallery');
       this.sync();
     });
 
@@ -148,19 +167,13 @@ export class HudController {
       this.engine.audio.playClick();
       exportFormationPoster(this.engine.state);
     });
-    this.elBtnGalleryExport.addEventListener('click', () => {
+    this.elBtnCodex.addEventListener('click', () => {
       this.engine.audio.playClick();
-      exportFormationPoster(this.engine.state);
-    });
-    this.elBtnGalleryHome.addEventListener('click', () => {
-      this.engine.audio.playClick();
-      this.helpOpen = false;
-      this.metaOpen = false;
-      this.engine.enterTitleHub(true);
-      this.sync();
+      this.openCodex('formations');
     });
     this.elBtnTutorial.addEventListener('click', () => {
       this.engine.audio.playClick();
+      this.closeCodex();
       this.helpOpen = false;
       this.metaOpen = false;
       this.restartConfirmOpen = false;
@@ -169,6 +182,7 @@ export class HudController {
     });
     this.elBtnHelp.addEventListener('click', () => {
       this.engine.audio.playClick();
+      this.closeCodex();
       this.metaOpen = false;
       this.restartConfirmOpen = false;
       this.helpOpen = !this.helpOpen;
@@ -176,6 +190,7 @@ export class HudController {
     });
     this.elBtnRestart.addEventListener('click', () => {
       this.engine.audio.playClick();
+      this.closeCodex();
       this.helpOpen = false;
       this.metaOpen = false;
       this.restartConfirmOpen = true;
@@ -202,22 +217,28 @@ export class HudController {
       }
       this.sync();
     });
-    this.elBtnGalleryTargets.addEventListener('click', () => {
-      this.engine.toggleGalleryTargets();
-      this.sync();
-    });
 
     this.elModalBackdrop.addEventListener('click', (ev) => {
-      if (ev.target === this.elModalBackdrop && (this.helpOpen || this.metaOpen || this.restartConfirmOpen)) {
-        this.helpOpen = false;
-        this.metaOpen = false;
-        this.restartConfirmOpen = false;
-        this.syncModal();
+      if (ev.target === this.elModalBackdrop) {
+        if (this.codexOpen) {
+          this.closeCodex();
+          return;
+        }
+        if (this.helpOpen || this.metaOpen || this.restartConfirmOpen) {
+          this.helpOpen = false;
+          this.metaOpen = false;
+          this.restartConfirmOpen = false;
+          this.syncModal();
+        }
       }
     });
   }
 
   handleEscape(): boolean {
+    if (this.codexOpen) {
+      this.closeCodex();
+      return true;
+    }
     if (this.restartConfirmOpen || this.helpOpen || this.metaOpen) {
       this.restartConfirmOpen = false;
       this.helpOpen = false;
@@ -226,33 +247,6 @@ export class HudController {
       return true;
     }
     return false;
-  }
-
-  private buildGalleryCards(): void {
-    this.elGalleryPresets.innerHTML = '';
-    for (const preset of GALLERY_PRESETS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'gallery-card';
-      btn.dataset.presetId = preset.id;
-      btn.dataset.tip = `${preset.name}：${preset.description}`;
-
-      const name = document.createElement('div');
-      name.className = 'gallery-card-name';
-      name.textContent = preset.name;
-
-      const sub = document.createElement('div');
-      sub.className = 'gallery-card-sub';
-      sub.textContent = preset.subtitle;
-
-      btn.append(name, sub);
-      btn.addEventListener('click', () => {
-        this.engine.audio.playClick();
-        this.engine.loadGalleryPreset(preset.id);
-        this.sync();
-      });
-      this.elGalleryPresets.appendChild(btn);
-    }
   }
 
   /**
@@ -275,7 +269,6 @@ export class HudController {
       this.syncInspector();
       this.syncBench();
       this.syncShopAndMerge();
-      this.syncGallerySelection();
       this.syncModal();
       this.syncLiveReadouts();
       this.lastLiveTickMs = now;
@@ -418,14 +411,11 @@ export class HudController {
     galleryBtn.className = 'title-hub-btn';
     galleryBtn.innerHTML = `
       <span class="hub-btn-title">阵图图鉴</span>
-      <span class="hub-btn-sub">赏玩六套高阶仙阵</span>
+      <span class="hub-btn-sub">观摩仙阵、器灵与词条百科</span>
     `;
     galleryBtn.addEventListener('click', () => {
       this.engine.audio.playClick();
-      this.helpOpen = false;
-      this.metaOpen = false;
-      this.engine.setMode('gallery');
-      this.sync();
+      this.openCodex('formations');
     });
 
     const helpBtn = document.createElement('button');
@@ -568,20 +558,11 @@ export class HudController {
     const s = this.engine.state;
     const isTitle = s.mode === 'title';
     const isPlay = s.mode === 'play';
-    const isGallery = s.mode === 'gallery';
-    const showGallerySwitch = isPlay || (isGallery && this.engine.getGalleryOrigin() === 'play');
 
-    this.elBtnHome.classList.toggle('is-hidden', isGallery);
-    this.elTopModeSwitch.classList.toggle('is-hidden', !showGallerySwitch);
+    this.elBtnHome.classList.toggle('is-hidden', !isPlay);
     this.elTopRightControls.classList.toggle('is-hidden', !isPlay);
-
-    this.elBtnModePlay.classList.toggle('is-active', isPlay);
-    this.elBtnModeGallery.classList.toggle('is-active', isGallery);
-
     this.elTopStatusBar.classList.toggle('is-hidden', !isPlay);
-    this.elTopGalleryBanner.classList.toggle('is-hidden', !isGallery);
     this.elPlayDock.classList.toggle('is-hidden', !isPlay);
-    this.elGalleryDock.classList.toggle('is-hidden', !isGallery);
 
     if (isTitle) return;
 
@@ -592,11 +573,6 @@ export class HudController {
       this.elWaveTitle.textContent = isBossWave ? '首领降临！' : `距首领 ${rem} 波`;
       this.elWaveTitle.classList.toggle('is-boss-alert', isBossWave);
       this.elEssenceText.textContent = `${s.essence}`;
-    } else {
-      const preset = GALLERY_PRESETS.find((p) => p.id === s.activeGalleryId) ?? GALLERY_PRESETS[0];
-      this.elGalleryName.textContent = preset.name;
-      this.elGallerySub.textContent = preset.subtitle;
-      this.elBtnGalleryTargets.textContent = s.galleryTargets ? '演武靶标：开' : '纯净观阵：开';
     }
 
     this.elBtnSpeed.textContent = `${s.speedMultiplier}×`;
@@ -1229,18 +1205,19 @@ export class HudController {
     }
   }
 
-  private syncGallerySelection(): void {
-    const activeId = this.engine.state.activeGalleryId;
-    const cards = this.elGalleryPresets.querySelectorAll<HTMLButtonElement>('.gallery-card');
-    cards.forEach((card) => {
-      card.classList.toggle('is-active', card.dataset.presetId === activeId);
-    });
-  }
-
   private syncModal(): void {
     const s = this.engine.state;
+    if (!this.codexOpen) {
+      this.codexModal.stopPreview();
+    }
     this.elModalContent.innerHTML = '';
-    this.elModalContent.classList.remove('modal-panel-wide', 'modal-panel-compact');
+    this.elModalContent.classList.remove('modal-panel-wide', 'modal-panel-compact', 'modal-panel-codex');
+
+    if (this.codexOpen) {
+      this.elModalBackdrop.classList.remove('is-hidden');
+      this.codexModal.renderInto(this.elModalContent);
+      return;
+    }
 
     if (this.restartConfirmOpen) {
       this.elModalBackdrop.classList.remove('is-hidden');

@@ -84,12 +84,10 @@ export class CanvasRenderer {
       const minSide = Math.min(availW, availH);
       this.worldScale = (minSide * 0.452) / WORLD_RADIUS;
     } else if (this.layoutMode === 'gallery') {
-      const bottomReserve = 108;
-      const availH = Math.max(320, this.cssHeight - bottomReserve);
       this.centerX = this.cssWidth / 2;
-      this.centerY = availH * 0.5;
-      const minSide = Math.min(this.cssWidth, availH);
-      this.worldScale = (minSide * 0.44) / WORLD_RADIUS;
+      this.centerY = this.cssHeight * 0.5;
+      const minSide = Math.min(this.cssWidth, this.cssHeight);
+      this.worldScale = (minSide * 0.452) / WORLD_RADIUS;
     } else {
       this.centerX = this.cssWidth / 2;
       this.centerY = this.cssHeight * 0.5;

@@ -21,10 +21,6 @@
             <span class="brand-title">器灵布阵</span>
             <span class="brand-version" id="app-version-badge">v0.1.0</span>
           </div>
-          <div class="mode-switch" id="top-mode-switch" role="tablist" aria-label="玩法模式">
-            <button type="button" class="mode-btn is-active" id="btn-mode-play" data-tip="进入无尽实战演阵模式">实战</button>
-            <button type="button" class="mode-btn" id="btn-mode-gallery" data-tip="进入阵图图鉴观摩高阶阵型">图鉴</button>
-          </div>
         </div>
 
         <div class="top-center" id="top-status-bar">
@@ -51,16 +47,12 @@
           </div>
         </div>
 
-        <div class="top-center is-hidden" id="top-gallery-banner">
-          <strong id="hud-gallery-name">能量涌泉 · 流星雨</strong>
-          <span class="stat-sub" id="hud-gallery-sub">三环交汇 · 朱砂鎏金齐射</span>
-        </div>
-
         <div class="top-right" id="top-right-controls">
           <button type="button" class="icon-btn" id="btn-speed" data-tip="切换演阵倍速 (快捷键 1/2)">1×</button>
           <button type="button" class="icon-btn" id="btn-pause" data-tip="暂停或继续 (快捷键 P)">暂停</button>
           <button type="button" class="icon-btn" id="btn-mute" data-tip="一键开关游戏音效 (快捷键 M)">🔊 音效</button>
           <button type="button" class="icon-btn btn-accent-gold" id="btn-export" data-tip="导出当前阵图高清宣纸海报 PNG">导出海报</button>
+          <button type="button" class="icon-btn" id="btn-codex" data-tip="打开器灵与阵图百科弹窗（演阵中自动暂停）">图鉴</button>
           <button type="button" class="icon-btn" id="btn-tutorial" data-tip="重播新手布阵引导">引导</button>
           <button type="button" class="icon-btn" id="btn-help" data-tip="查看阵法与十重共鸣说明">要诀</button>
           <button type="button" class="icon-btn" id="btn-restart" data-tip="重新开始一局（弹出二次确认）">重开</button>
@@ -144,18 +136,6 @@
 
         <!-- Floating Selected Spirit Upgrade & Move Card (always above the fold!) -->
         <section class="paper-card inspector-card inspector-floating is-hidden" id="inspector-card"></section>
-
-        <!-- Floating Bottom Preset Strip: Gallery Showcase Mode Only -->
-        <footer class="gallery-dock is-hidden" id="gallery-dock">
-          <div class="gallery-presets" id="gallery-presets"></div>
-          <div class="gallery-controls">
-            <button type="button" class="mini-btn" id="btn-gallery-targets">演武靶标：开</button>
-            <div class="gallery-action-row">
-              <button type="button" class="primary-cta cta-compact" id="btn-gallery-export" data-tip="导出当前阵图高清宣纸海报 PNG">导出阵图 PNG</button>
-              <button type="button" class="gallery-home-btn" id="btn-gallery-home" data-tip="返回首页大厅">返回首页</button>
-            </div>
-          </div>
-        </footer>
       </main>
 
       <!-- Atmospheric Xuan-Paper Title Hub -->
