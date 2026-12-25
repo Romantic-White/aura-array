@@ -321,4 +321,145 @@ export class AudioSynth {
       this.pluck(ctx, PENTATONIC_HZ[n], i * 0.042, 0.7, 0.072, 1.35);
     });
   }
+
+  // ==================== Impact & Achievement Audio ====================
+
+  playEnemyHit(heavy: boolean): void {
+    if (!this.throttle(heavy ? 'hitHeavy' : 'hitLight', heavy ? 70 : 58)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const gain = ctx.createGain();
+    const osc = ctx.createOscillator();
+
+    if (heavy) {
+      // Crisp punchy wood-drum + bright jade harmonic transient
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.072, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(86, now + 0.12);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.15);
+
+      this.pluck(ctx, PENTATONIC_HZ[9], 0.006, 0.16, 0.045, 1.35);
+    } else {
+      // Subtle crisp bamboo/wood tap that gives tactile hit feedback without fatigue
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.032, now + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(420 + Math.random() * 70, now);
+      osc.frequency.exponentialRampToValueAtTime(190, now + 0.055);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.075);
+    }
+  }
+
+  playShieldShatter(): void {
+    if (!this.throttle('shieldShatter', 120)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    // Metallic bronze-bell fracture + high crystal pentatonic cascade
+    this.gong(ctx, 293.66, 0.45, 0.11);
+    const notes = [11, 10, 8, 9];
+    notes.forEach((n, i) => {
+      this.pluck(ctx, PENTATONIC_HZ[n] * (i === 0 ? 1.25 : 1), i * 0.032, 0.34, 0.085, 1.65);
+    });
+  }
+
+  playBomberBlast(): void {
+    if (!this.throttle('bomberBlast', 110)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Deep ink-thunder drum boom
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.18, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.46);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(150, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + 0.38);
+
+    const sub = ctx.createOscillator();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(98, now);
+    sub.frequency.exponentialRampToValueAtTime(44, now + 0.32);
+
+    const subG = ctx.createGain();
+    subG.gain.setValueAtTime(0.55, now);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+
+    osc.connect(gain);
+    sub.connect(subG);
+    subG.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(now);
+    sub.start(now);
+    osc.stop(now + 0.48);
+    sub.stop(now + 0.48);
+
+    // Fiery spark accent
+    this.pluck(ctx, PENTATONIC_HZ[7], 0.02, 0.28, 0.065, 1.4);
+  }
+
+  playTreasureJackpot(): void {
+    if (!this.throttle('treasureJackpot', 220)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    // Sparkling ascending 5-note pentatonic golden jade rain
+    const cascade = [6, 7, 8, 10, 11];
+    cascade.forEach((n, i) => {
+      this.pluck(ctx, PENTATONIC_HZ[n], i * 0.052, 0.56, 0.095, 1.5);
+    });
+    this.pluck(ctx, PENTATONIC_HZ[11] * 1.12, 0.27, 0.7, 0.08, 1.6);
+  }
+
+  playEssenceCollect(): void {
+    if (!this.throttle('essenceCollect', 62)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const pick = Math.random() > 0.5 ? 10 : 8;
+    this.pluck(ctx, PENTATONIC_HZ[pick], 0, 0.22, 0.042, 1.35);
+  }
+
+  playKillStreak(tier: number): void {
+    if (!this.throttle('killStreak', 260)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const base = Math.min(7, 4 + Math.max(0, tier));
+    this.pluck(ctx, PENTATONIC_HZ[base], 0, 0.42, 0.08, 1.25);
+    this.pluck(ctx, PENTATONIC_HZ[Math.min(11, base + 2)], 0.055, 0.52, 0.09, 1.45);
+    if (tier >= 3) {
+      this.pluck(ctx, PENTATONIC_HZ[11], 0.11, 0.65, 0.085, 1.55);
+    }
+  }
+
+  playBossSlain(): void {
+    if (!this.throttle('bossSlain', 400)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    // Deep temple gong + sweeping triumphant jade chord
+    this.gong(ctx, 116.54, 1.55, 0.18);
+    this.gong(ctx, 174.61, 1.15, 0.1);
+    const notes = [5, 7, 8, 10, 11];
+    notes.forEach((n, i) => {
+      this.pluck(ctx, PENTATONIC_HZ[n], 0.06 + i * 0.075, 1.0, 0.105, 1.45);
+    });
+  }
 }

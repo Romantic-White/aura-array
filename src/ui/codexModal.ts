@@ -23,14 +23,28 @@ import {
   SCHOOL_ORDER,
   SCHOOL_SET_DEFS,
 } from '../data/synergies.ts';
-import { CanvasRenderer } from '../render/canvasRenderer.ts';
+import { BOSS_ARCHETYPE_CYCLE, BOSS_ARCHETYPE_DEFS, ENEMY_DEFS } from '../data/waves.ts';
+import { CanvasRenderer, drawEnemyPortrait } from '../render/canvasRenderer.ts';
 import { exportFormationPoster } from '../render/posterExporter.ts';
 import { getSpiritIconDataUrl } from '../render/spiritGlyphs.ts';
 import { AuraArrayEngine } from '../sim/engine.ts';
-import type { RoleTrait, SchoolTrait, SpiritId, SpiritTier } from '../types/game.ts';
+import {
+  addWishlistSpirits,
+  loadWishlist,
+  removeWishlistSpirits,
+  toggleWishlistSpirit,
+} from '../storage/wishlist.ts';
+import type {
+  BossArchetype,
+  EnemyKind,
+  RoleTrait,
+  SchoolTrait,
+  SpiritId,
+  SpiritTier,
+} from '../types/game.ts';
 import { renderRichText } from './richText.ts';
 
-export type CodexTabId = 'formations' | 'spirits' | 'glossary';
+export type CodexTabId = 'formations' | 'spirits' | 'glossary' | 'enemies';
 
 const TIER_CIRCLES: Record<2 | 3 | 4 | 5, string> = {
   2: '②',
@@ -44,6 +58,40 @@ const GEO_BADGES: Record<1 | 2 | 3, string> = {
   2: '大',
   3: '满',
 };
+
+const ENEMY_CODEX_ORDER: EnemyKind[] = [
+  'wisp',
+  'spear',
+  'ward',
+  'splitter',
+  'healer',
+  'shielder',
+  'blinker',
+  'bomber',
+  'treasure',
+  'boss',
+];
+
+function renderEnemyPortraitCanvas(kind: EnemyKind, bossArchetype?: BossArchetype): HTMLCanvasElement {
+  const size = 56;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const canvas = document.createElement('canvas');
+  canvas.className = 'codex-enemy-portrait';
+  canvas.width = Math.round(size * dpr);
+  canvas.height = Math.round(size * dpr);
+  canvas.style.width = `${size}px`;
+  canvas.style.height = `${size}px`;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const visualR = kind === 'boss' ? 16.5 : kind === 'treasure' ? 14.5 : 13.5;
+    drawEnemyPortrait(ctx, kind, size / 2, size / 2, visualR, 0.75, bossArchetype, {
+      angle: kind === 'spear' || kind === 'blinker' || kind === 'wisp' ? -0.35 : 0,
+      shieldRatio: kind === 'shielder' || bossArchetype === 'abyssal_sovereign' ? 1 : 0,
+    });
+  }
+  return canvas;
+}
 
 export class CodexModalController {
   private activeTab: CodexTabId = 'formations';
@@ -61,10 +109,16 @@ export class CodexModalController {
 
   private readonly onClose: () => void;
   private readonly playClick: () => void;
+  private readonly onWishlistChange: () => void;
 
-  constructor(onClose: () => void, playClick: () => void) {
+  constructor(
+    onClose: () => void,
+    playClick: () => void,
+    onWishlistChange: () => void = () => {}
+  ) {
     this.onClose = onClose;
     this.playClick = playClick;
+    this.onWishlistChange = onWishlistChange;
   }
 
   setInitialTab(tab: CodexTabId): void {
@@ -89,7 +143,7 @@ export class CodexModalController {
     container.innerHTML = '';
     container.classList.add('modal-panel-codex');
 
-    // Header bar: seal + title + 3 Tabs + Close X
+    // Header bar: seal + title + 4 Tabs + Close X
     const header = document.createElement('div');
     header.className = 'codex-header';
 
@@ -99,7 +153,7 @@ export class CodexModalController {
       <span class="codex-seal" aria-hidden="true">典</span>
       <div>
         <h2 class="codex-title">器灵图鉴 · 阵道百科</h2>
-        <div class="codex-sub">仙阵演武、二十器灵三阶成长、阶梯套装与跨环交会速查</div>
+        <div class="codex-sub">仙阵演武、二十器灵三阶成长、十类妖潮与套装交会速查</div>
       </div>
     `;
 
@@ -108,7 +162,8 @@ export class CodexModalController {
     const tabs: Array<{ id: CodexTabId; label: string }> = [
       { id: 'formations', label: `仙阵观摩 (${GALLERY_PRESETS.length})` },
       { id: 'spirits', label: `器灵图鉴 (${SPIRIT_DEFS.length})` },
-      { id: 'glossary', label: '套装 · 阵法 · 词条' },
+      { id: 'glossary', label: '套装与词条' },
+      { id: 'enemies', label: `妖潮图鉴 (${ENEMY_CODEX_ORDER.length})` },
     ];
     for (const tab of tabs) {
       const btn = document.createElement('button');
@@ -145,6 +200,8 @@ export class CodexModalController {
       this.renderFormationsTab(body, container);
     } else if (this.activeTab === 'spirits') {
       this.renderSpiritsTab(body, container);
+    } else if (this.activeTab === 'enemies') {
+      this.renderEnemiesTab(body);
     } else {
       this.renderGlossaryTab(body);
     }
@@ -156,10 +213,12 @@ export class CodexModalController {
     footHint.className = 'codex-footer-hint';
     footHint.textContent =
       this.activeTab === 'formations'
-        ? '提示：关闭演武靶标可静止悬停查看每枚器灵双标签，点击可直跳档案；按 Esc 关闭图鉴'
+        ? '提示：点击「★ 追踪本阵器灵」可在商坊刷出对应器灵时鎏金高亮；关靶标可静止查器灵'
         : this.activeTab === 'spirits'
-          ? '提示：套装计件规则为 Ⅰ/Ⅱ阶计 1 件、Ⅲ阶仙器计 2 件；按职能或流派可组合筛选'
-          : '提示：按 Esc 或点击「返回」立即回到先前画面，实战中打开会自动暂停';
+          ? '提示：点「☆ 关注追牌」即可在招募商坊鎏金高亮该器灵，并在商坊底部一键取消关注'
+          : this.activeTab === 'enemies'
+            ? '提示：每 3 波轮换一尊巨型墨印首领，破印额外赏 +6 永久道韵；藏宝匣及时集火爆灵石雨'
+            : '提示：按 Esc 或点击「返回」立即回到先前画面，实战中打开会自动暂停';
 
     const backBtn = document.createElement('button');
     backBtn.type = 'button';
@@ -276,7 +335,7 @@ export class CodexModalController {
     targetBtn.type = 'button';
     targetBtn.id = 'btn-codex-targets';
     targetBtn.className = `icon-btn${this.previewTargets ? ' is-on' : ''}`;
-    targetBtn.textContent = this.previewTargets ? '演武靶标：开' : '演武靶标：关（已静止）';
+    targetBtn.textContent = this.previewTargets ? '演武靶标：开' : '演武靶标：关';
     targetBtn.dataset.tip = '关闭靶标后将停止旋转与发射，方便悬停查看阵中每枚器灵';
     targetBtn.addEventListener('click', () => {
       this.playClick();
@@ -287,7 +346,7 @@ export class CodexModalController {
           freezePreviewFormation(this.previewEngine);
         }
       }
-      targetBtn.textContent = this.previewTargets ? '演武靶标：开' : '演武靶标：关（已静止）';
+      targetBtn.textContent = this.previewTargets ? '演武靶标：开' : '演武靶标：关';
       targetBtn.classList.toggle('is-on', this.previewTargets);
       livePill.textContent = this.previewTargets
         ? '实时旋转演武 · 悬停查器灵'
@@ -295,10 +354,42 @@ export class CodexModalController {
       livePill.classList.toggle('is-static', !this.previewTargets);
     });
 
+    // Wishlist Entry A: Track all spirits in this preset formation!
+    const presetSpiritIds = Array.from(new Set(activePreset.placements.map((p) => p.defId)));
+    const updateTrackBtnVisual = (btn: HTMLButtonElement): void => {
+      const currentWish = new Set(loadWishlist());
+      const allTracked =
+        presetSpiritIds.length > 0 && presetSpiritIds.every((id) => currentWish.has(id));
+      btn.textContent = allTracked ? '✓ 已追踪本阵' : '★ 追踪本阵器灵';
+      btn.classList.toggle('is-wish-active', allTracked);
+      btn.dataset.tip = allTracked
+        ? `已将本阵全部 ${presetSpiritIds.length} 种器灵加入商坊心愿追牌，再点可取消追踪本阵`
+        : `一键关注本阵全部 ${presetSpiritIds.length} 种器灵（${presetSpiritIds.map((id) => SPIRIT_MAP[id].name).join('、')}），招募商坊刷出时鎏金高亮！`;
+    };
+
+    const trackBtn = document.createElement('button');
+    trackBtn.type = 'button';
+    trackBtn.id = 'btn-codex-track-preset';
+    trackBtn.className = 'icon-btn codex-wish-btn';
+    updateTrackBtnVisual(trackBtn);
+    trackBtn.addEventListener('click', () => {
+      this.playClick();
+      const currentWish = new Set(loadWishlist());
+      const allTracked = presetSpiritIds.every((id) => currentWish.has(id));
+      if (allTracked) {
+        removeWishlistSpirits(presetSpiritIds);
+      } else {
+        addWishlistSpirits(presetSpiritIds);
+      }
+      updateTrackBtnVisual(trackBtn);
+      this.onWishlistChange();
+    });
+
     const exportBtn = document.createElement('button');
     exportBtn.type = 'button';
     exportBtn.className = 'icon-btn btn-accent-gold';
-    exportBtn.textContent = '导出阵图 PNG';
+    exportBtn.textContent = '导出阵图';
+    exportBtn.dataset.tip = '导出当前预览仙阵的高清宣纸 PNG 海报';
     exportBtn.addEventListener('click', () => {
       this.playClick();
       if (this.previewEngine) {
@@ -306,7 +397,7 @@ export class CodexModalController {
       }
     });
 
-    actions.append(targetBtn, exportBtn);
+    actions.append(targetBtn, trackBtn, exportBtn);
     infoBar.append(descBox, actions);
 
     stageCol.append(canvasFrame, infoBar);
@@ -332,7 +423,6 @@ export class CodexModalController {
     });
     this.previewResizeObserver.observe(canvasFrame);
 
-    // Pointer hover & click inspection for every placed spirit in the preview array
     let lastHoverKey = '';
     const hideHoverTip = (): void => {
       lastHoverKey = '';
@@ -488,6 +578,8 @@ export class CodexModalController {
     const layout = document.createElement('div');
     layout.className = 'codex-spirits-layout';
 
+    const wishSet = new Set(loadWishlist());
+
     // Left column: Role filter row + School filter row + 20 spirit tiles
     const leftCol = document.createElement('div');
     leftCol.className = 'codex-spirit-list-col';
@@ -557,9 +649,10 @@ export class CodexModalController {
       for (const def of filtered) {
         const sDef = SCHOOL_SET_DEFS[def.school];
         const rDef = ROLE_SET_DEFS[def.role];
+        const isWished = wishSet.has(def.id);
         const card = document.createElement('button');
         card.type = 'button';
-        card.className = `codex-spirit-tile${def.id === this.activeSpiritId ? ' is-active' : ''}`;
+        card.className = `codex-spirit-tile${def.id === this.activeSpiritId ? ' is-active' : ''}${isWished ? ' is-wished' : ''}`;
         card.dataset.spiritId = def.id;
 
         const img = document.createElement('img');
@@ -569,7 +662,7 @@ export class CodexModalController {
         const info = document.createElement('div');
         info.className = 'codex-spirit-tile-info';
         info.innerHTML = `
-          <div class="codex-spirit-tile-name">${def.name}</div>
+          <div class="codex-spirit-tile-name">${def.name}${isWished ? '<span class="codex-tile-star" aria-label="已关注">★</span>' : ''}</div>
           <div class="codex-spirit-tile-meta">
             <span><b style="color:${sDef.color}">${sDef.name}</b>·<b style="color:${rDef.color}">${rDef.name}</b></span>
             <strong>◆${def.cost}</strong>
@@ -599,6 +692,7 @@ export class CodexModalController {
     const roleDef = ROLE_SET_DEFS[def.role];
     const upg2Cost = Math.ceil(def.cost * 3.0);
     const upg3Cost = Math.ceil(def.cost * 6.5);
+    const isActiveWished = wishSet.has(def.id);
 
     const hero = document.createElement('div');
     hero.className = 'codex-detail-hero';
@@ -631,9 +725,25 @@ export class CodexModalController {
 
     const costPill = document.createElement('span');
     costPill.className = 'codex-detail-cost';
-    costPill.textContent = `招募 ◆ ${def.cost} 灵石`;
+    costPill.textContent = `招募 ◆ ${def.cost}`;
 
-    nameRow.append(nameEl, schoolPill, rolePill, costPill);
+    // Wishlist Entry B: Star / Unstar button in spirit dossier header
+    const wishBtn = document.createElement('button');
+    wishBtn.type = 'button';
+    wishBtn.id = 'btn-codex-wish-spirit';
+    wishBtn.className = `codex-wish-btn${isActiveWished ? ' is-wish-active' : ''}`;
+    wishBtn.textContent = isActiveWished ? '★ 已关注' : '☆ 关注追牌';
+    wishBtn.dataset.tip = isActiveWished
+      ? '已加入心愿追牌，招募商坊刷出时将鎏金高亮；点击取消关注'
+      : '加入心愿追牌后，招募商坊刷出该器灵将鎏金高亮提醒';
+    wishBtn.addEventListener('click', () => {
+      this.playClick();
+      toggleWishlistSpirit(def.id);
+      this.onWishlistChange();
+      this.renderInto(modalRoot);
+    });
+
+    nameRow.append(nameEl, schoolPill, rolePill, costPill, wishBtn);
 
     const roleEl = document.createElement('div');
     roleEl.className = 'codex-detail-role';
@@ -649,7 +759,6 @@ export class CodexModalController {
     heroText.append(nameRow, roleEl, descEl);
     hero.append(heroIcon, heroText);
 
-    // 3-Tier Growth Side-by-Side Comparison Cards
     const tierHeading = document.createElement('div');
     tierHeading.className = 'codex-section-label';
     renderRichText(
@@ -698,7 +807,6 @@ export class CodexModalController {
       tierGrid.appendChild(tCard);
     }
 
-    // Recommended Synergy Combos
     const comboBox = document.createElement('div');
     comboBox.className = 'codex-combo-box';
     const comboHeading = document.createElement('div');
@@ -717,6 +825,104 @@ export class CodexModalController {
     detailCol.append(hero, tierHeading, tierGrid, comboBox);
     layout.append(leftCol, detailCol);
     body.appendChild(layout);
+  }
+
+  private renderEnemiesTab(body: HTMLElement): void {
+    const wrap = document.createElement('div');
+    wrap.className = 'codex-glossary-scroll';
+
+    // Section 1: 10 Ink Demon Archetypes
+    const enemyHeading = document.createElement('div');
+    enemyHeading.className = 'codex-group-heading';
+    enemyHeading.innerHTML =
+      '<h3>一、水墨妖潮图鉴 (10 类机制妖物)</h3><span>摸清每种妖物的独特行为与破绽，精准克制爆出高额赏赐</span>';
+
+    const enemyGrid = document.createElement('div');
+    enemyGrid.className = 'codex-enemies-grid';
+
+    for (const kind of ENEMY_CODEX_ORDER) {
+      const def = ENEMY_DEFS[kind];
+      const card = document.createElement('div');
+      card.className = 'codex-enemy-card';
+      card.style.setProperty('--enemy-accent', def.accentColor);
+
+      const portrait = renderEnemyPortraitCanvas(kind, kind === 'boss' ? 'seal_warden' : undefined);
+
+      const content = document.createElement('div');
+      content.className = 'codex-enemy-info';
+
+      const top = document.createElement('div');
+      top.className = 'codex-enemy-top';
+      top.innerHTML = `
+        <strong style="color:${def.accentColor}">${def.name}</strong>
+        <span class="codex-enemy-tag">${def.tag}</span>
+        <span class="codex-enemy-reward">◆ +${def.reward} 石</span>
+      `;
+
+      const stats = document.createElement('div');
+      stats.className = 'codex-enemy-stats';
+      const statParts = [`血 ${def.baseHp}`];
+      if (def.baseShield && def.baseShield > 0) statParts.push(`盾 ${def.baseShield}`);
+      if (def.armor > 0) statParts.push(`甲 ${def.armor}`);
+      statParts.push(`速 ${def.speed}`);
+      stats.textContent = statParts.join(' · ');
+
+      const summary = document.createElement('div');
+      summary.className = 'codex-enemy-summary';
+      renderRichText(summary, def.summary);
+
+      const counter = document.createElement('div');
+      counter.className = 'codex-enemy-counter';
+      renderRichText(counter, `克制：${def.counterTip}`);
+
+      content.append(top, stats, summary, counter);
+      card.append(portrait, content);
+      enemyGrid.appendChild(card);
+    }
+
+    // Section 2: 3 Rotating Boss Archetypes
+    const bossHeading = document.createElement('div');
+    bossHeading.className = 'codex-group-heading codex-group-heading-spaced';
+    bossHeading.innerHTML =
+      '<h3>二、三大巨型墨印首领（每 3 波轮换降临）</h3><span>破印除高额灵石外，每尊额外奖赏 +6 永久道韵！</span>';
+
+    const bossGrid = document.createElement('div');
+    bossGrid.className = 'codex-boss-grid';
+
+    for (const arch of BOSS_ARCHETYPE_CYCLE) {
+      const bDef = BOSS_ARCHETYPE_DEFS[arch];
+      const card = document.createElement('div');
+      card.className = 'codex-enemy-card is-boss-card';
+      card.style.setProperty('--enemy-accent', bDef.accentColor);
+
+      const portrait = renderEnemyPortraitCanvas('boss', arch);
+
+      const content = document.createElement('div');
+      content.className = 'codex-enemy-info';
+
+      const top = document.createElement('div');
+      top.className = 'codex-enemy-top';
+      top.innerHTML = `
+        <strong style="color:${bDef.accentColor}">${bDef.name}</strong>
+        <span class="codex-enemy-tag">${bDef.tag}</span>
+        <span class="codex-enemy-reward is-dao">+6 道韵</span>
+      `;
+
+      const summary = document.createElement('div');
+      summary.className = 'codex-enemy-summary';
+      renderRichText(summary, bDef.summary);
+
+      const counter = document.createElement('div');
+      counter.className = 'codex-enemy-counter';
+      renderRichText(counter, `克制：${bDef.counterTip}`);
+
+      content.append(top, summary, counter);
+      card.append(portrait, content);
+      bossGrid.appendChild(card);
+    }
+
+    wrap.append(enemyHeading, enemyGrid, bossHeading, bossGrid);
+    body.appendChild(wrap);
   }
 
   private getFilteredSpirits() {
@@ -948,7 +1154,7 @@ export class CodexModalController {
       const bead = document.createElement('span');
       bead.className = 'trait-bead is-lit';
       bead.style.setProperty('--syn-color', color);
-      bead.textContent = String(t.tier);
+      bead.textContent = TIER_CIRCLES[t.tier];
       const txt = document.createElement('span');
       renderRichText(txt, `${t.name}：${t.detail}`);
       row.append(bead, txt);

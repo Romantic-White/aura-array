@@ -1,3 +1,5 @@
+import type { LeaderboardRunEntry } from '../storage/leaderboard.ts';
+
 export type SpiritCategory = 'attack' | 'control' | 'support';
 
 export type SpiritTier = 1 | 2 | 3;
@@ -181,7 +183,19 @@ export type RingDirection = 1 | -1;
 export type GameMode = 'title' | 'play' | 'gallery';
 export type GamePhase = 'prep' | 'combat' | 'draft' | 'victory' | 'defeat';
 
-export type EnemyKind = 'wisp' | 'spear' | 'ward' | 'boss';
+export type EnemyKind =
+  | 'wisp'
+  | 'spear'
+  | 'ward'
+  | 'splitter'
+  | 'healer'
+  | 'shielder'
+  | 'blinker'
+  | 'bomber'
+  | 'treasure'
+  | 'boss';
+
+export type BossArchetype = 'seal_warden' | 'crimson_tyrant' | 'abyssal_sovereign';
 
 export type SynergyKind =
   | 'opposition'
@@ -210,7 +224,13 @@ export type PassiveId =
   | 'triple_echo'
   | 'bounty_kill'
   | 'thunder_chain'
-  | 'shield_thorns';
+  | 'shield_thorns'
+  // 5 infinite endless array seals (maxStacks: 999)
+  | 'endless_power'
+  | 'endless_haste'
+  | 'endless_synergy'
+  | 'endless_core'
+  | 'endless_fortune';
 
 export interface SpiritVisualSpec {
   primary: string;
@@ -389,7 +409,12 @@ export interface ActiveSynergySnapshot {
 export interface EnemyDef {
   kind: EnemyKind;
   name: string;
+  tag: string;
+  accentColor: string;
+  summary: string;
+  counterTip: string;
   baseHp: number;
+  baseShield?: number;
   speed: number;
   radius: number;
   damage: number;
@@ -407,6 +432,8 @@ export interface EnemyEntity {
   vy: number;
   hp: number;
   maxHp: number;
+  shield: number;
+  maxShield: number;
   radius: number;
   speed: number;
   damage: number;
@@ -420,8 +447,19 @@ export interface EnemyEntity {
   vulnAmp: number;
   dashTimer: number;
   dashActive: number;
+  chargeTimer: number;
+  abilityTimer: number;
   hitFlash: number;
+  hitSquash: number;
+  hitDirX: number;
+  hitDirY: number;
   bossSummonTimer: number;
+  bossArchetype?: BossArchetype;
+  bossPhaseTriggered?: number;
+  isSplitChild?: boolean;
+  orbitAngle?: number;
+  orbitDir?: 1 | -1;
+  escapeTimer?: number;
   age: number;
   // Expanded elemental & debuff states
   poisonStacks: number;
@@ -442,6 +480,7 @@ export interface WaveSpawnGroup {
   delay: number;
   hpScale: number;
   speedScale: number;
+  bossArchetype?: BossArchetype;
 }
 
 export interface WaveDef {
@@ -450,6 +489,7 @@ export interface WaveDef {
   subtitle: string;
   isBossWave: boolean;
   bossName?: string;
+  bossArchetype?: BossArchetype;
   clearBonus: number;
   groups: WaveSpawnGroup[];
 }
@@ -537,7 +577,12 @@ export interface RippleEffect {
     | 'bamboo'
     | 'prism'
     | 'freeze'
-    | 'echo';
+    | 'echo'
+    | 'heal'
+    | 'shield_break'
+    | 'bomber'
+    | 'treasure'
+    | 'blink';
   sides?: number;
 }
 
@@ -598,6 +643,33 @@ export interface FloatingCallout {
   maxLife: number;
   size: number;
   kind?: 'seal' | 'damage';
+  isCrit?: boolean;
+  scale?: number;
+}
+
+export interface EssenceOrb {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  targetX: number;
+  targetY: number;
+  value: number;
+  age: number;
+  bounceDuration: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  radius: number;
+}
+
+export interface WaveHighlights {
+  maxStreak: number;
+  treasuresSlain: number;
+  shieldsBroken: number;
+  bombersDetonated: number;
+  bossesSlain: number;
 }
 
 export interface ShopOffer {
@@ -625,6 +697,7 @@ export interface PassiveDef {
   description: string;
   accent: string;
   maxStacks: number;
+  infinite?: boolean;
 }
 
 export type DraftOption =
@@ -707,16 +780,25 @@ export interface GameState {
   totalMerges: number;
   time: number;
   waveElapsed: number;
+  runElapsedSec: number;
 
-  // Active combat ability: 阵眼天雷
+  // Active combat ability: 阵眼天雷 & impact feel
   thunderCooldown: number;
   thunderMaxCooldown: number;
   thunderFlash: number;
   screenShake: number;
+  hitstopTimer: number;
+  essenceOrbs: EssenceOrb[];
+  essenceGainFlash: number;
+  killStreak: number;
+  killStreakTimer: number;
+  waveHighlights: WaveHighlights;
+  bossDaoBonus: number;
 
   // End-of-run settlement
   runSettled: boolean;
   lastRunSummary: RunSummary | null;
+  lastLeaderboardEntry: LeaderboardRunEntry | null;
 
   rings: [RingState, RingState, RingState];
   bench: Array<SpiritInstance | null>;
@@ -744,6 +826,7 @@ export interface GameState {
     kind: EnemyKind;
     hpScale: number;
     speedScale: number;
+    bossArchetype?: BossArchetype;
   }>;
   waveTotalEnemies: number;
   waveSpawnedEnemies: number;

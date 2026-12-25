@@ -1,4 +1,5 @@
-import type { SpiritId, SynergyKind } from '../types/game.ts';
+import type { BossArchetype, EnemyKind, SpiritId, SynergyKind } from '../types/game.ts';
+import { PALETTE } from './palette.ts';
 
 export interface SpiritCodexMeta {
   tierDetails: [string, string, string];
@@ -301,4 +302,184 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
   { keyword: '升阶', desc: '器灵分为一阶、二阶、[三阶仙器]；套装计件规则为 Ⅰ/Ⅱ 阶计 {1} 件、Ⅲ 阶计 {2} 件。' },
   { keyword: '共鸣', desc: '涵盖六大流派、四大职能阶梯套装，以及六大可拆拼几何阵法与跨环交会。' },
   { keyword: '道韵', desc: '每局结算自动获得的永久修行货币，用于在「道韵修行」中永久强化全阵能力。' },
+];
+
+// ==================== 妖潮图鉴（10 种妖物 + 3 大机制首领） ====================
+
+export interface EnemyCodexEntry {
+  id: string;
+  kind: EnemyKind;
+  bossArchetype?: BossArchetype;
+  name: string;
+  tag: string;
+  accentColor: string;
+  threat: '低' | '中' | '高' | '奇珍' | '首领';
+  rewardText: string;
+  mechanicDesc: string;
+  counterTip: string;
+}
+
+export const ENEMY_CODEX_ORDER: EnemyKind[] = [
+  'wisp',
+  'spear',
+  'ward',
+  'splitter',
+  'healer',
+  'shielder',
+  'blinker',
+  'bomber',
+  'treasure',
+  'boss',
+];
+
+export const ENEMY_CODEX_META: Record<EnemyKind, EnemyCodexEntry> = {
+  wisp: {
+    id: 'wisp',
+    kind: 'wisp',
+    name: '墨点游魂',
+    tag: '成群',
+    accentColor: PALETTE.ink,
+    threat: '低',
+    rewardText: '+1 灵石',
+    mechanicDesc: '成群渗入纸面的基础墨妖，单只血薄但汇成墨潮极易消耗阵眼。',
+    counterTip: '以 [朱砂涌泉]、[回旋剑符] 或 [对角连携] [激光] 高效清扫。',
+  },
+  spear: {
+    id: 'spear',
+    kind: 'spear',
+    name: '赤羽墨箭',
+    tag: '突刺',
+    accentColor: PALETTE.cinnabar,
+    threat: '中',
+    rewardText: '+2 灵石',
+    mechanicDesc: '逼近外环后蓄力 {0.55s} 高速直刺阵眼；在蓄力或冲锋瞬间将其打断/击杀触发「破锋！」。',
+    counterTip: '[翠竹灵障] [竹篱] 可当场弹反冲锋，亦可用 [追踪] [剑气] 提前点杀。',
+  },
+  ward: {
+    id: 'ward',
+    kind: 'ward',
+    name: '玄甲镇碑',
+    tag: '重甲',
+    accentColor: '#4c4945',
+    threat: '中',
+    rewardText: '+3 灵石',
+    mechanicDesc: '身负厚甲且极难 [击退] 的古墨石碑，顶在前排吸收大量低伤弹幕。',
+    counterTip: '利用 [墨毒幽莲] [蚀甲]、[太极阳核] [易伤] 或高伤 [流星] 破甲击碎。',
+  },
+  splitter: {
+    id: 'splitter',
+    kind: 'splitter',
+    name: '子母墨茧',
+    tag: '分裂',
+    accentColor: '#6d4fa1',
+    threat: '中',
+    rewardText: '+3 灵石',
+    mechanicDesc: '被击破瞬间立刻裂出 {3} 只迅捷小墨蛉直扑阵眼（子体不再二次分裂）。',
+    counterTip: '在外环借 [紫霄雷] 连锁、[灼墨] 殉燃或范围爆伤连同子体一并清扫。',
+  },
+  healer: {
+    id: 'healer',
+    kind: 'healer',
+    name: '青瘴巫灯',
+    tag: '疗愈',
+    accentColor: PALETTE.celadon,
+    threat: '高',
+    rewardText: '+4 灵石 · 净墨反爆',
+    mechanicDesc: '停驻外环附近每 {2.8s} 释放碧青咒波治疗周围妖群；击杀爆出净墨青环反伤友妖！',
+    counterTip: '优先用 [阵眼天雷] 或远程 [追踪] 器灵点杀，断奶同时反炸敌阵。',
+  },
+  shielder: {
+    id: 'shielder',
+    kind: 'shielder',
+    name: '金钟墨傀',
+    tag: '破盾',
+    accentColor: PALETTE.gold,
+    threat: '高',
+    rewardText: '+4 灵石 · 破盾 2× 易伤',
+    mechanicDesc: '自带独立金色护盾条，有盾期间减伤 {60%}；击碎金钟触发震屏顿帧与 {3s} {2×} [易伤]！',
+    counterTip: '用高频 [剑气]、[寒晶折镜] [折射] 分束或 [紫霄雷] 极速破钟，随后瞬秒。',
+  },
+  blinker: {
+    id: 'blinker',
+    kind: 'blinker',
+    name: '影墨折鬼',
+    tag: '闪现',
+    accentColor: '#465878',
+    threat: '高',
+    rewardText: '+3 灵石（诛影 +2）',
+    mechanicDesc: '蛇形诡步逼近，每 {3.2s} 向前瞬闪 {68px} 越过外环；受控时击杀触发「诛影！」额外赏灵石。',
+    counterTip: '用 [玄冰] [减速]、[冻结] 或 [伏雷镇杵] 麻痹定身，轻松触发「诛影！」。',
+  },
+  bomber: {
+    id: 'bomber',
+    kind: 'bomber',
+    name: '赤煞自爆符',
+    tag: '自爆',
+    accentColor: '#d4482f',
+    threat: '高',
+    rewardText: '+3 灵石 · 殉爆清场',
+    mechanicDesc: '高速搏动直扑阵眼，撞阵伤害极高；半路提前击破触发半径 {110} 巨型殉爆反炸全片妖潮！',
+    counterTip: '盯紧赤煞符混入密集妖群的瞬间抢先点爆，用怪物炸怪物最解压！',
+  },
+  treasure: {
+    id: 'treasure',
+    kind: 'treasure',
+    name: '鎏金藏宝匣',
+    tag: '奇珍',
+    accentColor: '#d9a036',
+    threat: '奇珍',
+    rewardText: '+8~14 飞舞金灵石',
+    mechanicDesc: '沿外环限时横穿的秘宝金匣，绝不伤害阵眼，超时后携宝逃逸；击碎爆出漫天灵石雨！',
+    counterTip: '出现瞬间立刻砸 [阵眼天雷] 或切环集火，白嫖海量 [灵石] 加速成型！',
+  },
+  boss: {
+    id: 'boss',
+    kind: 'boss',
+    name: '三大墨印首领',
+    tag: '首领',
+    accentColor: '#a8281c',
+    threat: '首领',
+    rewardText: '+14 灵石 · +6 永久道韵',
+    mechanicDesc: '每 {3} 波轮换降临三大机制首领，血量跌破 {66%} 与 {33%} 触发阶段爆发；破印额外赏 {+6} [道韵]！',
+    counterTip: '留好 [阵眼天雷] 与 [三环交汇] 终极法术，在破盾或 [易伤] 窗口集中斩首。',
+  },
+};
+
+export const BOSS_CODEX_ENTRIES: EnemyCodexEntry[] = [
+  {
+    id: 'boss_seal_warden',
+    kind: 'boss',
+    bossArchetype: 'seal_warden',
+    name: '玄墨镇纸印',
+    tag: '召卫首领',
+    accentColor: '#3a3531',
+    threat: '首领',
+    rewardText: '+14 灵石 · +6 道韵',
+    mechanicDesc: '周期召唤墨点与玄甲镇碑拱卫本体；血量跌破 {66%} / {33%} 时震出环状护印墨潮。',
+    counterTip: '用 [流星]、[月刃] 与 [对角连携] 清掉护卫，[墨毒] [蚀甲] 瓦解厚甲。',
+  },
+  {
+    id: 'boss_crimson_tyrant',
+    kind: 'boss',
+    bossArchetype: 'crimson_tyrant',
+    name: '赤朱煞印',
+    tag: '狂锋首领',
+    accentColor: PALETTE.cinnabar,
+    threat: '首领',
+    rewardText: '+14 灵石 · +6 道韵',
+    mechanicDesc: '周期蓄力猛冲并向阵眼抛掷 [赤煞自爆符]；阶段爆发时震波猛进并连掷双赤煞符。',
+    counterTip: '借 [玄冰] [减速] 拖缓冲锋，趁赤煞符刚离手立刻点爆反炸首领本体！',
+  },
+  {
+    id: 'boss_abyssal_sovereign',
+    kind: 'boss',
+    bossArchetype: 'abyssal_sovereign',
+    name: '幽冥裂阵尊',
+    tag: '裂盾首领',
+    accentColor: PALETTE.violet,
+    threat: '首领',
+    rewardText: '+14 灵石 · +6 道韵',
+    mechanicDesc: '自带高额裂阵金盾并召唤 [青瘴巫灯] 回血；阶段爆发重新举盾并召来巫灯与折鬼。',
+    counterTip: '先斩巫灯断回血，高频火力破盾触发 {2×} [易伤] 后立刻砸下 [阵眼天雷] 斩杀！',
+  },
 ];

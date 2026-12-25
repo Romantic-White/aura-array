@@ -21,13 +21,25 @@ import {
   SCHOOL_ORDER,
   SCHOOL_SET_DEFS,
 } from '../data/synergies.ts';
-import { PASSIVE_DEFS, getWaveDef } from '../data/waves.ts';
+import {
+  BOSS_ARCHETYPE_DEFS,
+  ENEMY_DEFS,
+  PASSIVE_DEFS,
+  getWaveDef,
+} from '../data/waves.ts';
 import { exportFormationPoster } from '../render/posterExporter.ts';
+import { exportRunSharePoster } from '../render/sharePoster.ts';
 import { getSpiritIconDataUrl } from '../render/spiritGlyphs.ts';
 import { AuraArrayEngine } from '../sim/engine.ts';
 import { canAffordAnyMetaUpgrade, countTotalUpgradeLevels } from '../storage/meta.ts';
-import type { PassiveId, RingIndex, SlotRef, SpiritInstance } from '../types/game.ts';
+import {
+  clearWishlist,
+  loadWishlist,
+  toggleWishlistSpirit,
+} from '../storage/wishlist.ts';
+import type { EnemyKind, PassiveId, RingIndex, SlotRef, SpiritInstance } from '../types/game.ts';
 import { CodexModalController, type CodexTabId } from './codexModal.ts';
+import { LeaderboardModalController } from './leaderboardModal.ts';
 import { renderRichText } from './richText.ts';
 
 export interface HudCallbacks {
@@ -46,10 +58,13 @@ export class HudController {
   private metaOpen = false;
   private restartConfirmOpen = false;
   private codexOpen = false;
+  private leaderboardOpen = false;
   private moreMenuOpen = false;
   private pausedByCodex = false;
   private readonly codexModal: CodexModalController;
+  private readonly leaderboardModal: LeaderboardModalController;
   private lastHpText = '';
+  private lastEssenceVal = -1;
   private lastCtaText = '';
   private lastCtaSubText = '';
 
@@ -62,6 +77,7 @@ export class HudController {
   private readonly elBossHpName = document.getElementById('boss-hp-name')!;
   private readonly elBossHpVal = document.getElementById('boss-hp-val')!;
   private readonly elBossHpFill = document.getElementById('boss-hp-fill')!;
+  private readonly elWavePreviewBar = document.getElementById('wave-preview-bar')!;
 
   private readonly elBtnHome = document.getElementById('btn-home') as HTMLButtonElement;
   private readonly elVersionBadge = document.getElementById('app-version-badge')!;
@@ -73,6 +89,7 @@ export class HudController {
   private readonly elHpPill = document.getElementById('stat-hp-pill')!;
   private readonly elHpText = document.getElementById('hud-hp-text')!;
   private readonly elHpFill = document.getElementById('hud-hp-fill')!;
+  private readonly elEssencePill = document.getElementById('stat-essence-pill')!;
   private readonly elEssenceText = document.getElementById('hud-essence-text')!;
 
   private readonly elBtnSpeed = document.getElementById('btn-speed') as HTMLButtonElement;
@@ -81,6 +98,7 @@ export class HudController {
   private readonly elTopMoreWrap = document.getElementById('top-more-wrap')!;
   private readonly elBtnTopMore = document.getElementById('btn-top-more') as HTMLButtonElement;
   private readonly elTopMoreMenu = document.getElementById('top-more-menu')!;
+  private readonly elBtnTopLeaderboard = document.getElementById('btn-top-leaderboard') as HTMLButtonElement;
   private readonly elBtnExport = document.getElementById('btn-export') as HTMLButtonElement;
   private readonly elBtnCodex = document.getElementById('btn-codex') as HTMLButtonElement;
   private readonly elBtnTutorial = document.getElementById('btn-tutorial') as HTMLButtonElement;
@@ -99,6 +117,7 @@ export class HudController {
   private readonly elBenchRuleHint = document.getElementById('bench-rule-hint')!;
   private readonly elBenchSlots = document.getElementById('bench-slots')!;
   private readonly elShopOffers = document.getElementById('shop-offers')!;
+  private readonly elShopWishlistBar = document.getElementById('shop-wishlist-bar')!;
   private readonly elBtnMerge = document.getElementById('btn-merge') as HTMLButtonElement;
   private readonly elBtnAutoMerge = document.getElementById('btn-automerge') as HTMLButtonElement;
   private readonly elBtnReroll = document.getElementById('btn-reroll') as HTMLButtonElement;
@@ -113,6 +132,11 @@ export class HudController {
     this.callbacks = callbacks;
     this.codexModal = new CodexModalController(
       () => this.closeCodex(),
+      () => this.engine.audio.playClick(),
+      () => this.syncShopAndMerge()
+    );
+    this.leaderboardModal = new LeaderboardModalController(
+      () => this.closeLeaderboard(),
       () => this.engine.audio.playClick()
     );
     this.elVersionBadge.textContent = `v${APP_VERSION}`;
@@ -128,11 +152,13 @@ export class HudController {
     this.helpOpen = false;
     this.metaOpen = false;
     this.restartConfirmOpen = false;
+    this.leaderboardOpen = false;
+    this.leaderboardModal.cleanup();
     if (!this.codexOpen) {
       if (this.engine.state.mode === 'play' && !this.engine.state.paused) {
         this.engine.state.paused = true;
         this.pausedByCodex = true;
-      } else {
+      } else if (!this.pausedByCodex) {
         this.pausedByCodex = false;
       }
       this.codexOpen = true;
@@ -146,7 +172,43 @@ export class HudController {
     if (!this.codexOpen) return;
     this.codexOpen = false;
     this.codexModal.stopPreview();
-    if (this.pausedByCodex) {
+    if (this.pausedByCodex && !this.leaderboardOpen) {
+      this.pausedByCodex = false;
+      if (this.engine.state.mode === 'play') {
+        this.engine.state.paused = false;
+      }
+    }
+    this.syncTopControls();
+    this.syncModal();
+  }
+
+  private openLeaderboard(focusEntryId: string | null = null): void {
+    this.helpOpen = false;
+    this.metaOpen = false;
+    this.restartConfirmOpen = false;
+    if (this.codexOpen) {
+      this.codexOpen = false;
+      this.codexModal.stopPreview();
+    }
+    if (!this.leaderboardOpen) {
+      if (this.engine.state.mode === 'play' && !this.engine.state.paused) {
+        this.engine.state.paused = true;
+        this.pausedByCodex = true;
+      } else if (!this.pausedByCodex) {
+        this.pausedByCodex = false;
+      }
+      this.leaderboardOpen = true;
+    }
+    this.leaderboardModal.focusEntry(focusEntryId);
+    this.syncTopControls();
+    this.syncModal();
+  }
+
+  private closeLeaderboard(): void {
+    if (!this.leaderboardOpen) return;
+    this.leaderboardOpen = false;
+    this.leaderboardModal.cleanup();
+    if (this.pausedByCodex && !this.codexOpen) {
       this.pausedByCodex = false;
       if (this.engine.state.mode === 'play') {
         this.engine.state.paused = false;
@@ -180,11 +242,18 @@ export class HudController {
       this.engine.audio.playClick();
       this.setMoreMenuOpen(false);
       this.closeCodex();
+      this.closeLeaderboard();
       this.helpOpen = false;
       this.metaOpen = false;
       this.restartConfirmOpen = false;
       this.engine.enterTitleHub(true);
       this.sync();
+    });
+
+    this.elBtnTopLeaderboard.addEventListener('click', () => {
+      this.setMoreMenuOpen(false);
+      this.engine.audio.playClick();
+      this.openLeaderboard();
     });
 
     this.elBtnSpeed.addEventListener('click', () => {
@@ -268,6 +337,10 @@ export class HudController {
           this.closeCodex();
           return;
         }
+        if (this.leaderboardOpen) {
+          this.closeLeaderboard();
+          return;
+        }
         if (this.helpOpen || this.metaOpen || this.restartConfirmOpen) {
           this.helpOpen = false;
           this.metaOpen = false;
@@ -285,6 +358,10 @@ export class HudController {
     }
     if (this.codexOpen) {
       this.closeCodex();
+      return true;
+    }
+    if (this.leaderboardOpen) {
+      this.closeLeaderboard();
       return true;
     }
     if (this.restartConfirmOpen || this.helpOpen || this.metaOpen) {
@@ -310,6 +387,7 @@ export class HudController {
       this.lastUiVersion = s.uiVersion;
       this.syncTitleHub();
       this.syncTopControls();
+      this.syncWavePreview();
       this.syncRingDirControls();
       this.syncSynergyBadges();
       this.syncPassives();
@@ -459,11 +537,24 @@ export class HudController {
     galleryBtn.className = 'title-hub-btn';
     galleryBtn.innerHTML = `
       <span class="hub-btn-title">阵图图鉴</span>
-      <span class="hub-btn-sub">观摩仙阵、器灵与词条百科</span>
+      <span class="hub-btn-sub">器灵、妖潮与仙阵百科</span>
     `;
     galleryBtn.addEventListener('click', () => {
       this.engine.audio.playClick();
       this.openCodex('formations');
+    });
+
+    const lbBtn = document.createElement('button');
+    lbBtn.type = 'button';
+    lbBtn.id = 'btn-title-leaderboard';
+    lbBtn.className = 'title-hub-btn';
+    lbBtn.innerHTML = `
+      <span class="hub-btn-title">仙阵榜</span>
+      <span class="hub-btn-sub">Top 50 复盘与分享海报</span>
+    `;
+    lbBtn.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.openLeaderboard();
     });
 
     const helpBtn = document.createElement('button');
@@ -472,7 +563,7 @@ export class HudController {
     helpBtn.className = 'title-hub-btn';
     helpBtn.innerHTML = `
       <span class="hub-btn-title">玩法要诀</span>
-      <span class="hub-btn-sub">共鸣与天雷说明</span>
+      <span class="hub-btn-sub">套装与天雷说明</span>
     `;
     helpBtn.addEventListener('click', () => {
       this.engine.audio.playClick();
@@ -481,7 +572,7 @@ export class HudController {
       this.syncModal();
     });
 
-    secondaryRow.append(metaBtn, galleryBtn, helpBtn);
+    secondaryRow.append(metaBtn, galleryBtn, lbBtn, helpBtn);
 
     // Subtle poetic progression motif
     const loopStrip = document.createElement('div');
@@ -505,6 +596,12 @@ export class HudController {
   private syncLiveReadouts(): void {
     const s = this.engine.state;
     if (s.mode === 'play') {
+      if (s.essence !== this.lastEssenceVal) {
+        this.lastEssenceVal = s.essence;
+        this.elEssenceText.textContent = `${s.essence}`;
+      }
+      this.elEssencePill.classList.toggle('is-essence-flash', s.essenceGainFlash > 0.02);
+
       const hpStr =
         s.coreShield > 0
           ? `${Math.ceil(s.coreHp)}/${s.coreMaxHp} +${Math.ceil(s.coreShield)}盾`
@@ -638,6 +735,67 @@ export class HudController {
     this.elBtnMute.classList.toggle('is-muted', muted);
     this.elBtnMute.classList.toggle('is-on', !muted);
     this.elBtnMute.dataset.tip = muted ? '当前已静音 · 点击开启音效 (快捷键 M)' : '当前音效开启 · 点击静音 (快捷键 M)';
+  }
+
+  private syncWavePreview(): void {
+    const s = this.engine.state;
+    const shouldShow = s.mode === 'play' && s.phase === 'prep';
+    this.elWavePreviewBar.classList.toggle('is-hidden', !shouldShow);
+    if (!shouldShow) return;
+
+    const waveDef = getWaveDef(s.wave);
+    const counts = new Map<EnemyKind, number>();
+    let bossArchetype = waveDef.bossArchetype;
+    for (const grp of waveDef.groups) {
+      counts.set(grp.kind, (counts.get(grp.kind) ?? 0) + grp.count);
+      if (grp.kind === 'boss' && grp.bossArchetype) {
+        bossArchetype = grp.bossArchetype;
+      }
+    }
+
+    this.elWavePreviewBar.innerHTML = '';
+
+    const lead = document.createElement('span');
+    lead.className = `wave-preview-lead${waveDef.isBossWave ? ' is-boss' : ''}`;
+    lead.textContent = waveDef.isBossWave ? `第 ${s.wave} 波首领战` : `下波来袭 · 第 ${s.wave} 波`;
+    lead.dataset.tip = `${waveDef.title}：${waveDef.subtitle}`;
+    this.elWavePreviewBar.appendChild(lead);
+
+    // Order: boss -> treasure -> special mechanics -> standard
+    const order: EnemyKind[] = [
+      'boss',
+      'treasure',
+      'bomber',
+      'shielder',
+      'healer',
+      'blinker',
+      'splitter',
+      'ward',
+      'spear',
+      'wisp',
+    ];
+    for (const kind of order) {
+      const cnt = counts.get(kind);
+      if (!cnt) continue;
+      const def = ENEMY_DEFS[kind];
+      const chip = document.createElement('span');
+      chip.className = `wave-preview-chip${kind === 'boss' ? ' is-boss' : kind === 'treasure' ? ' is-treasure' : ''}`;
+
+      const dot = document.createElement('i');
+      dot.className = 'wave-preview-dot';
+      const bossDef = kind === 'boss' && bossArchetype ? BOSS_ARCHETYPE_DEFS[bossArchetype] : null;
+      dot.style.background = bossDef ? bossDef.accentColor : def.accentColor;
+
+      const label = document.createElement('span');
+      label.textContent = bossDef ? `${bossDef.name} ×${cnt}` : `${def.name} ×${cnt}`;
+
+      chip.dataset.tip = bossDef
+        ? `${bossDef.name}（${bossDef.tag}）：${bossDef.summary} 克制：${bossDef.counterTip}`
+        : `${def.name}（${def.tag} · 赏 +${def.reward} 石）：${def.summary} 克制：${def.counterTip}`;
+
+      chip.append(dot, label);
+      this.elWavePreviewBar.appendChild(chip);
+    }
   }
 
   private syncRingDirControls(): void {
@@ -1270,12 +1428,16 @@ export class HudController {
     this.elBtnReroll.disabled = !canEdit || s.essence < rerollCost;
 
     this.elShopOffers.innerHTML = '';
+    const wishlist = loadWishlist();
+    const wishSet = new Set(wishlist);
+
     let highlightedShop = false;
     for (const offer of s.shop) {
       const def = SPIRIT_MAP[offer.defId];
+      const isWished = !offer.purchased && wishSet.has(offer.defId);
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `shop-card${offer.tier >= 2 && !offer.purchased ? ' is-tier2' : ''}`;
+      btn.className = `shop-card${offer.tier >= 2 && !offer.purchased ? ' is-tier2' : ''}${isWished ? ' is-wishlisted' : ''}`;
       const affordable = canEdit && !offer.purchased && s.essence >= offer.cost;
       const shortage = !offer.purchased && s.essence < offer.cost ? offer.cost - s.essence : 0;
       btn.disabled = !affordable;
@@ -1286,7 +1448,7 @@ export class HudController {
       const schoolDef = SCHOOL_SET_DEFS[def.school];
       const roleDef = ROLE_SET_DEFS[def.role];
       const nextUpgCost = Math.ceil(def.cost * (offer.tier === 1 ? 3.0 : 6.5));
-      btn.dataset.tip = `${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${schoolDef.name}·${roleDef.name}）：${def.description} 招募花费 ${offer.cost} 灵石；套装计 ${getSpiritSetWeight(offer.tier)} 件（Ⅲ阶计 2 件）；凑 3 同名免费三合一返 +1 石，或花 ${nextUpgCost} 灵石直升。`;
+      btn.dataset.tip = `${isWished ? '★ 心愿追牌目标 · ' : ''}${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${schoolDef.name}·${roleDef.name}）：${def.description} 招募花费 ${offer.cost} 灵石；套装计 ${getSpiritSetWeight(offer.tier)} 件（Ⅲ阶计 2 件）；凑 3 同名免费三合一返 +1 石，或花 ${nextUpgCost} 灵石直升。`;
 
       const img = document.createElement('img');
       img.src = getSpiritIconDataUrl(offer.defId, offer.tier);
@@ -1332,6 +1494,12 @@ export class HudController {
       if (offer.purchased) {
         roleLine.textContent = '已收入器灵囊';
       } else {
+        if (isWished) {
+          const wishBadge = document.createElement('em');
+          wishBadge.className = 'shop-wish-badge';
+          wishBadge.textContent = '★ 关注目标';
+          roleLine.appendChild(wishBadge);
+        }
         const roleSpan = document.createElement('span');
         renderRichText(roleSpan, def.shortRole);
         roleLine.appendChild(roleSpan);
@@ -1362,6 +1530,57 @@ export class HudController {
       });
       this.elShopOffers.appendChild(btn);
     }
+
+    // Bottom One-Click Wishlist Quick-Remove Strip (#shop-wishlist-bar)
+    this.elShopWishlistBar.classList.toggle('is-hidden', wishlist.length === 0);
+    this.elShopWishlistBar.innerHTML = '';
+    if (wishlist.length > 0) {
+      const label = document.createElement('span');
+      label.className = 'wish-bar-label';
+      label.textContent = '★ 追牌';
+      label.dataset.tip = '已关注器灵：商坊刷出时会鎏金高亮，点击下方小图标可立刻取消关注';
+
+      const iconsWrap = document.createElement('div');
+      iconsWrap.className = 'wish-bar-icons';
+      for (const spId of wishlist) {
+        const spDef = SPIRIT_MAP[spId];
+        const chipBtn = document.createElement('button');
+        chipBtn.type = 'button';
+        chipBtn.className = 'wish-mini-icon';
+        chipBtn.dataset.wishSpiritId = spId;
+        chipBtn.dataset.tip = `点击取消关注：${spDef.name}`;
+
+        const img = document.createElement('img');
+        img.src = getSpiritIconDataUrl(spId, 1);
+        img.alt = spDef.name;
+
+        const closeDot = document.createElement('span');
+        closeDot.className = 'wish-mini-x';
+        closeDot.textContent = '×';
+
+        chipBtn.append(img, closeDot);
+        chipBtn.addEventListener('click', () => {
+          this.engine.audio.playClick();
+          toggleWishlistSpirit(spId);
+          this.syncShopAndMerge();
+        });
+        iconsWrap.appendChild(chipBtn);
+      }
+
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.id = 'btn-wishlist-clear';
+      clearBtn.className = 'wish-clear-btn';
+      clearBtn.textContent = '清空';
+      clearBtn.dataset.tip = '一键清空全部关注器灵';
+      clearBtn.addEventListener('click', () => {
+        this.engine.audio.playClick();
+        clearWishlist();
+        this.syncShopAndMerge();
+      });
+
+      this.elShopWishlistBar.append(label, iconsWrap, clearBtn);
+    }
   }
 
   private syncModal(): void {
@@ -1369,12 +1588,26 @@ export class HudController {
     if (!this.codexOpen) {
       this.codexModal.stopPreview();
     }
+    if (!this.leaderboardOpen) {
+      this.leaderboardModal.cleanup();
+    }
     this.elModalContent.innerHTML = '';
-    this.elModalContent.classList.remove('modal-panel-wide', 'modal-panel-compact', 'modal-panel-codex');
+    this.elModalContent.classList.remove(
+      'modal-panel-wide',
+      'modal-panel-compact',
+      'modal-panel-codex',
+      'modal-panel-leaderboard'
+    );
 
     if (this.codexOpen) {
       this.elModalBackdrop.classList.remove('is-hidden');
       this.codexModal.renderInto(this.elModalContent);
+      return;
+    }
+
+    if (this.leaderboardOpen) {
+      this.elModalBackdrop.classList.remove('is-hidden');
+      this.leaderboardModal.renderInto(this.elModalContent);
       return;
     }
 
@@ -1589,6 +1822,37 @@ export class HudController {
     sub.className = 'modal-sub';
     sub.textContent = `已破「${waveDef.title}」并结算灵石，从下方三张签文中择一纳入大阵。`;
 
+    // Wave Honor Highlights strip (maxStreak / shieldsBroken / bombersDetonated / treasuresSlain / bossesSlain)
+    const hl = s.waveHighlights;
+    const honorBadges: Array<{ label: string; cls: string }> = [];
+    if (hl.bossesSlain > 0) {
+      honorBadges.push({ label: `✦ 斩首墨印首领 ×${hl.bossesSlain}`, cls: 'is-boss' });
+    }
+    if (hl.maxStreak >= 5) {
+      honorBadges.push({ label: `最高 ${hl.maxStreak} 连斩`, cls: 'is-streak' });
+    }
+    if (hl.treasuresSlain > 0) {
+      honorBadges.push({ label: `擒获藏宝匣 ×${hl.treasuresSlain}`, cls: 'is-gold' });
+    }
+    if (hl.shieldsBroken > 0) {
+      honorBadges.push({ label: `击破金钟 ×${hl.shieldsBroken}`, cls: 'is-gold' });
+    }
+    if (hl.bombersDetonated > 0) {
+      honorBadges.push({ label: `引爆赤煞 ×${hl.bombersDetonated}`, cls: 'is-fire' });
+    }
+
+    let honorsRow: HTMLElement | null = null;
+    if (honorBadges.length > 0) {
+      honorsRow = document.createElement('div');
+      honorsRow.className = 'draft-honors-row';
+      for (const b of honorBadges) {
+        const pill = document.createElement('span');
+        pill.className = `draft-honor-pill ${b.cls}`;
+        pill.textContent = b.label;
+        honorsRow.appendChild(pill);
+      }
+    }
+
     const grid = document.createElement('div');
     grid.className = 'draft-grid';
 
@@ -1630,7 +1894,11 @@ export class HudController {
       grid.appendChild(card);
     }
 
-    this.elModalContent.append(title, sub, grid);
+    if (honorsRow) {
+      this.elModalContent.append(title, sub, honorsRow, grid);
+    } else {
+      this.elModalContent.append(title, sub, grid);
+    }
   }
 
   private renderEndModal(victory: boolean): void {
@@ -1706,6 +1974,32 @@ export class HudController {
     });
     row.appendChild(retryBtn);
 
+    const lbBtn = document.createElement('button');
+    lbBtn.type = 'button';
+    lbBtn.id = 'btn-settlement-leaderboard';
+    lbBtn.className = 'icon-btn btn-accent-gold';
+    lbBtn.textContent = '查看仙阵榜';
+    lbBtn.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.openLeaderboard(s.lastLeaderboardEntry?.id ?? null);
+    });
+    row.appendChild(lbBtn);
+
+    const posterBtn = document.createElement('button');
+    posterBtn.type = 'button';
+    posterBtn.id = 'btn-settlement-poster';
+    posterBtn.className = 'icon-btn btn-accent-gold';
+    posterBtn.textContent = '生成分享海报 PNG';
+    posterBtn.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      if (s.lastLeaderboardEntry) {
+        exportRunSharePoster(s.lastLeaderboardEntry);
+      } else {
+        exportFormationPoster(this.engine.state);
+      }
+    });
+    row.appendChild(posterBtn);
+
     const homeBtn = document.createElement('button');
     homeBtn.type = 'button';
     homeBtn.className = 'icon-btn';
@@ -1716,15 +2010,6 @@ export class HudController {
       this.sync();
     });
     row.appendChild(homeBtn);
-
-    if (victory) {
-      const posterBtn = document.createElement('button');
-      posterBtn.type = 'button';
-      posterBtn.className = 'icon-btn';
-      posterBtn.textContent = '导出阵图海报 PNG';
-      posterBtn.addEventListener('click', () => exportFormationPoster(this.engine.state));
-      row.appendChild(posterBtn);
-    }
 
     this.elModalContent.append(title, sub, daoBanner, stats, row);
   }

@@ -40,7 +40,7 @@
               </div>
             </div>
           </div>
-          <div class="stat-pill stat-essence" data-tip="灵石：用于招募新器灵、刷新商坊，或选中器灵直接花灵石升阶">
+          <div class="stat-pill stat-essence" id="stat-essence-pill" data-tip="灵石：用于招募新器灵、刷新商坊，或选中器灵直接花灵石升阶">
             <span class="stat-icon stat-icon-essence" aria-hidden="true">◆</span>
             <span class="stat-label">灵石</span>
             <strong id="hud-essence-text">14</strong>
@@ -65,6 +65,10 @@
               <span class="more-caret" aria-hidden="true">▾</span>
             </button>
             <div class="top-more-menu is-hidden" id="top-more-menu" role="menu">
+              <button type="button" class="top-more-item" id="btn-top-leaderboard" role="menuitem" data-tip="查看本地 Top 50 仙阵荣耀榜与历史阵型复盘">
+                <span class="more-item-icon" aria-hidden="true">榜</span>
+                <span>仙阵榜</span>
+              </button>
               <button type="button" class="top-more-item" id="btn-export" role="menuitem" data-tip="导出当前阵图高清宣纸海报 PNG">
                 <span class="more-item-icon" aria-hidden="true">画</span>
                 <span>导出海报</span>
@@ -105,6 +109,9 @@
           </div>
         </div>
 
+        <!-- Top-Center Next-Wave Enemy Preview Pill (visible during Prep Phase) -->
+        <div class="wave-preview-bar is-hidden" id="wave-preview-bar" aria-live="polite"></div>
+
         <!-- Left Floating Panel: Ring Controls + Synergies + Passives -->
         <aside class="side-panel side-left" id="side-left">
           <section class="paper-card">
@@ -117,7 +124,7 @@
 
           <section class="paper-card synergy-card">
             <div class="card-heading">
-              <span>十重共鸣</span>
+              <span>阵法与套装</span>
               <span class="card-hint" id="synergy-amp-hint">基础 100%</span>
             </div>
             <div class="synergy-list" id="synergy-badges"></div>
@@ -160,6 +167,7 @@
                 </div>
               </div>
               <div class="shop-row" id="shop-offers"></div>
+              <div class="shop-wishlist-bar is-hidden" id="shop-wishlist-bar"></div>
             </section>
           </div>
         </aside>
