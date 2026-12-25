@@ -19,7 +19,7 @@
           <div class="brand-group">
             <span class="brand-seal" aria-hidden="true">阵</span>
             <span class="brand-title">器灵布阵</span>
-            <span class="brand-version" id="app-version-badge">v0.3.1</span>
+            <span class="brand-version" id="app-version-badge">v0.1.0</span>
           </div>
           <div class="mode-switch" role="tablist" aria-label="玩法模式">
             <button type="button" class="mode-btn is-active" id="btn-mode-play">实战演阵</button>
@@ -29,9 +29,9 @@
 
         <div class="top-center" id="top-status-bar">
           <div class="stat-pill stat-wave">
-            <span class="stat-label">波次</span>
-            <strong id="hud-wave-text">1 / 15</strong>
-            <span class="stat-sub" id="hud-wave-title">初墨试阵</span>
+            <span class="stat-label">无尽推进</span>
+            <strong id="hud-wave-text">第 1 波</strong>
+            <span class="stat-sub" id="hud-wave-title">距首领还剩 2 波</span>
           </div>
           <div class="stat-pill stat-hp">
             <span class="stat-label">阵眼</span>
@@ -63,6 +63,18 @@
       <main class="stage-wrap">
         <canvas id="game-canvas" class="game-canvas"></canvas>
 
+        <!-- Top-Center Boss HP Bar (visible when a giant Ink Boss is active) -->
+        <div class="boss-hp-bar is-hidden" id="boss-hp-bar" aria-live="polite">
+          <div class="boss-hp-head">
+            <span class="boss-seal" aria-hidden="true">印</span>
+            <strong class="boss-hp-name" id="boss-hp-name">玄墨镇纸印</strong>
+            <span class="boss-hp-val" id="boss-hp-val">360 / 360</span>
+          </div>
+          <div class="boss-hp-track">
+            <div class="boss-hp-fill" id="boss-hp-fill"></div>
+          </div>
+        </div>
+
         <!-- Left Floating Panel: Ring Controls + Synergies + Passives -->
         <aside class="side-panel side-left" id="side-left">
           <section class="paper-card">
@@ -89,52 +101,47 @@
           </section>
         </aside>
 
-        <!-- Right Floating Panel: Spirit Inspector -->
+        <!-- Right Floating Panel: 仙阵御台 (CTA + 器灵囊 2x4 + 招募器灵 + Compact Inspector) -->
         <aside class="side-panel side-right" id="side-right">
-          <section class="paper-card inspector-card is-hidden" id="inspector-card"></section>
-        </aside>
-      </main>
+          <div class="right-dock-stack" id="play-dock">
+            <section class="paper-card dock-cta-card">
+              <button type="button" class="primary-cta" id="btn-start-wave">开启演阵</button>
+              <div class="cta-sub" id="cta-sub-text">布阵期 · 随时调位与转向</div>
+            </section>
 
-      <!-- Bottom Dock: Play Mode -->
-      <footer class="bottom-dock" id="play-dock">
-        <div class="dock-inner">
-          <div class="dock-section dock-shop">
-            <div class="dock-header">
-              <span class="dock-title">招募器灵</span>
-              <div class="dock-actions-inline">
-                <button type="button" class="mini-btn" id="btn-merge">三合一升阶</button>
-                <button type="button" class="mini-btn" id="btn-automerge">自动升阶：关</button>
-                <button type="button" class="mini-btn" id="btn-reroll">换一批 (-2)</button>
-              </div>
-            </div>
-            <div class="shop-row" id="shop-offers"></div>
-          </div>
-
-          <div class="dock-section dock-bench" id="dock-bench-card">
-            <div class="dock-header">
-              <div class="dock-title-group">
+            <section class="paper-card dock-bench" id="dock-bench-card">
+              <div class="dock-header">
                 <span class="dock-title dock-title-primary">器灵囊</span>
-                <span class="dock-tip-pill" id="bench-tip">拖入阵环或点击落子 · 同名三合一升阶</span>
+                <span class="dock-tip-pill" id="bench-tip">拖入阵环或点击落子</span>
               </div>
-            </div>
-            <div class="bench-grid" id="bench-slots"></div>
-          </div>
+              <div class="bench-grid" id="bench-slots"></div>
+            </section>
 
-          <div class="dock-section dock-cta">
-            <button type="button" class="primary-cta" id="btn-start-wave">开启演阵</button>
-            <div class="cta-sub" id="cta-sub-text">布阵期 · 随时调位与转向</div>
-          </div>
-        </div>
-      </footer>
+            <section class="paper-card dock-shop">
+              <div class="dock-header">
+                <span class="dock-title">招募器灵</span>
+                <div class="dock-actions-inline">
+                  <button type="button" class="mini-btn is-hidden" id="btn-merge">三合一</button>
+                  <button type="button" class="mini-btn" id="btn-automerge">自动升阶：开</button>
+                  <button type="button" class="mini-btn" id="btn-reroll">换一批 (-2)</button>
+                </div>
+              </div>
+              <div class="shop-row" id="shop-offers"></div>
+            </section>
 
-      <!-- Bottom Dock: Gallery Showcase Mode -->
-      <footer class="bottom-dock gallery-dock is-hidden" id="gallery-dock">
-        <div class="gallery-presets" id="gallery-presets"></div>
-        <div class="gallery-controls">
-          <button type="button" class="mini-btn" id="btn-gallery-targets">演武靶标：开</button>
-          <button type="button" class="primary-cta cta-compact" id="btn-gallery-export">导出阵图 PNG</button>
-        </div>
-      </footer>
+            <section class="paper-card inspector-card is-hidden" id="inspector-card"></section>
+          </div>
+        </aside>
+
+        <!-- Floating Bottom Preset Strip: Gallery Showcase Mode Only -->
+        <footer class="gallery-dock is-hidden" id="gallery-dock">
+          <div class="gallery-presets" id="gallery-presets"></div>
+          <div class="gallery-controls">
+            <button type="button" class="mini-btn" id="btn-gallery-targets">演武靶标：开</button>
+            <button type="button" class="primary-cta cta-compact" id="btn-gallery-export">导出阵图 PNG</button>
+          </div>
+        </footer>
+      </main>
 
       <!-- Atmospheric Xuan-Paper Title Hub -->
       <section class="title-hub is-hidden" id="title-hub" aria-label="器灵布阵首页大厅"></section>

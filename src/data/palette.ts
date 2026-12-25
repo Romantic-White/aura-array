@@ -1,6 +1,6 @@
 import type { RingConfig } from '../types/game.ts';
 
-export const APP_VERSION = '0.3.1';
+export const APP_VERSION = '0.1.0';
 export const APP_TITLE = '器灵布阵';
 export const APP_SUBTITLE = 'Aura Array';
 
@@ -25,7 +25,7 @@ export const PALETTE = {
 export const WORLD_RADIUS = 390;
 export const CORE_RADIUS = 38;
 export const BENCH_SIZE = 8;
-export const MAX_STANDARD_WAVE = 15;
+export const BOSS_WAVE_INTERVAL = 3;
 
 export const RING_CONFIGS: [RingConfig, RingConfig, RingConfig] = [
   {

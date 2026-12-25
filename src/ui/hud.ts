@@ -2,8 +2,8 @@ import { GALLERY_PRESETS } from '../data/gallery.ts';
 import { META_UPGRADES, getMetaUpgradeCost } from '../data/metaUpgrades.ts';
 import {
   APP_VERSION,
+  BOSS_WAVE_INTERVAL,
   CATEGORY_LABELS,
-  MAX_STANDARD_WAVE,
   RING_CONFIGS,
   TIER_NAMES,
   TIER_NUMERALS,
@@ -40,6 +40,10 @@ export class HudController {
   private readonly elSideLeft = document.getElementById('side-left')!;
   private readonly elSideRight = document.getElementById('side-right')!;
   private readonly elTitleHub = document.getElementById('title-hub')!;
+  private readonly elBossHpBar = document.getElementById('boss-hp-bar')!;
+  private readonly elBossHpName = document.getElementById('boss-hp-name')!;
+  private readonly elBossHpVal = document.getElementById('boss-hp-val')!;
+  private readonly elBossHpFill = document.getElementById('boss-hp-fill')!;
 
   private readonly elBtnHome = document.getElementById('btn-home') as HTMLButtonElement;
   private readonly elVersionBadge = document.getElementById('app-version-badge')!;
@@ -295,7 +299,7 @@ export class HudController {
 
     const sub = document.createElement('p');
     sub.className = 'title-tagline';
-    sub.textContent = '布几何仙阵，聚十重共鸣，破万墨妖潮';
+    sub.textContent = '无尽推演 · 聚十重共鸣 · 破万墨妖潮';
 
     hero.append(sealWrap, h1, en, sub);
 
@@ -308,7 +312,7 @@ export class HudController {
         <strong>${meta.daoEssence}</strong>
       </div>
       <div class="title-meta-item">
-        <span class="title-meta-label">最高波次</span>
+        <span class="title-meta-label">最高推进</span>
         <strong>${meta.highestWave > 0 ? `第 ${meta.highestWave} 波` : '尚未出阵'}</strong>
       </div>
       <div class="title-meta-item">
@@ -481,6 +485,27 @@ export class HudController {
       this.elBtnStartWave.disabled = ctaDisabled;
       this.elBtnStartWave.classList.toggle('is-thunder-ready', isThunderReady);
       this.elBtnStartWave.classList.toggle('is-thunder-charging', isThunderCharging);
+
+      // Top-Center Boss HP Bar (visible whenever a live Ink Boss is on the battlefield!)
+      const activeBosses = s.enemies.filter((e) => e.kind === 'boss' && e.hp > 0);
+      if (s.phase === 'combat' && activeBosses.length > 0) {
+        const curHp = activeBosses.reduce((sum, b) => sum + Math.max(0, b.hp), 0);
+        const maxHp = activeBosses.reduce((sum, b) => sum + b.maxHp, 0);
+        const ratio = Math.max(0, Math.min(1, curHp / Math.max(1, maxHp)));
+        const waveDef = getWaveDef(s.wave);
+        const label =
+          activeBosses.length > 1
+            ? `${waveDef.bossName ?? '墨印首领'} ×${activeBosses.length}`
+            : `${waveDef.bossName ?? '墨印首领'} · 第 ${s.wave} 波首领`;
+        this.elBossHpName.textContent = label;
+        this.elBossHpVal.textContent = `${Math.ceil(curHp)} / ${Math.ceil(maxHp)}`;
+        this.elBossHpFill.style.width = `${(ratio * 100).toFixed(1)}%`;
+        this.elBossHpBar.classList.remove('is-hidden');
+      } else {
+        this.elBossHpBar.classList.add('is-hidden');
+      }
+    } else {
+      this.elBossHpBar.classList.add('is-hidden');
     }
 
     // Lightweight in-place text update for live inspected spirit damage & Taiji phase
@@ -519,9 +544,11 @@ export class HudController {
     if (isTitle) return;
 
     if (isPlay) {
-      const waveDef = getWaveDef(s.wave);
-      this.elWaveText.textContent = s.endless ? `无尽 ${s.wave}` : `${s.wave} / ${MAX_STANDARD_WAVE}`;
-      this.elWaveTitle.textContent = waveDef.title;
+      const rem = BOSS_WAVE_INTERVAL - (s.wave % BOSS_WAVE_INTERVAL);
+      const isBossWave = s.wave % BOSS_WAVE_INTERVAL === 0;
+      this.elWaveText.textContent = `第 ${s.wave} 波`;
+      this.elWaveTitle.textContent = isBossWave ? '首领降临！' : `距首领还剩 ${rem} 波`;
+      this.elWaveTitle.classList.toggle('is-boss-alert', isBossWave);
       this.elEssenceText.textContent = `${s.essence}`;
     } else {
       const preset = GALLERY_PRESETS.find((p) => p.id === s.activeGalleryId) ?? GALLERY_PRESETS[0];
@@ -697,10 +724,11 @@ export class HudController {
 
   private syncInspector(): void {
     const s = this.engine.state;
-    const inspectRef: SlotRef | null = s.selectedSlot ?? s.hoveredSlot;
+    // Only show inline right-panel inspector when a spirit is explicitly selected (hover uses Xuan-paper tooltip!)
+    const inspectRef: SlotRef | null = s.selectedSlot;
     const spirit: SpiritInstance | null = inspectRef ? this.engine.getSlotContent(inspectRef) : null;
 
-    if (!inspectRef || !spirit) {
+    if (s.mode !== 'play' || !inspectRef || !spirit) {
       this.elInspectorCard.classList.add('is-hidden');
       return;
     }
@@ -800,6 +828,7 @@ export class HudController {
 
       if (sp) {
         const def = SPIRIT_MAP[sp.defId];
+        slotEl.dataset.tip = `${def.name}${sp.tier >= 2 ? `（${TIER_NAMES[sp.tier]}）` : ''}：${def.description}`;
         const img = document.createElement('img');
         img.src = getSpiritIconDataUrl(sp.defId, sp.tier);
         img.alt = def.name;
@@ -843,8 +872,9 @@ export class HudController {
     const rerollCost = this.engine.getRerollCost();
 
     this.elBtnMerge.textContent =
-      mergeCandidates.length > 0 ? `三合一升阶 (${mergeCandidates.length})` : '三合一升阶';
+      mergeCandidates.length > 0 ? `三合一 (${mergeCandidates.length})` : '三合一';
     this.elBtnMerge.disabled = !canEdit || mergeCandidates.length === 0;
+    this.elBtnMerge.classList.toggle('is-hidden', mergeCandidates.length === 0);
     this.elBtnMerge.classList.toggle('is-ready', canEdit && mergeCandidates.length > 0);
 
     this.elBtnAutoMerge.textContent = s.autoMerge ? '自动升阶：开' : '自动升阶：关';
@@ -1151,13 +1181,11 @@ export class HudController {
 
     const title = document.createElement('h2');
     title.className = 'modal-title';
-    title.textContent = victory ? '破阵功成 · 阵道大成' : '阵眼崩解 · 历练结算';
+    title.textContent = victory ? '破阵功成 · 阵道大成' : '历练结算 · 阵道精进';
 
     const sub = document.createElement('p');
     sub.className = 'modal-sub';
-    sub.textContent = victory
-      ? '十五重水墨妖潮已尽数伏诛！本局道韵已入丹田，可继续无尽演阵或前往道韵修行突破境界。'
-      : `止步于第 ${s.wave} 波，已将本局历练化作永久「道韵」，前往道韵修行强化根基后再试锋芒！`;
+    sub.textContent = `本局无尽推进至第 ${summary?.waveReached ?? s.wave} 波，已将历练化作永久「道韵」，前往道韵修行突破境界后再冲更高波次！`;
 
     const daoBanner = document.createElement('div');
     daoBanner.className = 'settlement-dao-banner';

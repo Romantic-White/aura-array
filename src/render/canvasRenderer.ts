@@ -60,6 +60,7 @@ export class CanvasRenderer {
   private centerX = 400;
   private centerY = 300;
   private worldScale = 1;
+  private layoutMode: GameState['mode'] = 'title';
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -69,6 +70,31 @@ export class CanvasRenderer {
     }
     this.ctx = ctx;
     this.resize();
+  }
+
+  private recomputeProjection(): void {
+    if (this.layoutMode === 'play' && this.cssWidth >= 900) {
+      const leftReserve = this.cssWidth >= 1120 ? 242 : 218;
+      const rightReserve = this.cssWidth >= 1120 ? 304 : 268;
+      const availW = Math.max(320, this.cssWidth - leftReserve - rightReserve);
+      const availH = this.cssHeight;
+      this.centerX = leftReserve + availW / 2;
+      this.centerY = availH * 0.5;
+      const minSide = Math.min(availW, availH);
+      this.worldScale = (minSide * 0.452) / WORLD_RADIUS;
+    } else if (this.layoutMode === 'gallery') {
+      const bottomReserve = 108;
+      const availH = Math.max(320, this.cssHeight - bottomReserve);
+      this.centerX = this.cssWidth / 2;
+      this.centerY = availH * 0.5;
+      const minSide = Math.min(this.cssWidth, availH);
+      this.worldScale = (minSide * 0.44) / WORLD_RADIUS;
+    } else {
+      this.centerX = this.cssWidth / 2;
+      this.centerY = this.cssHeight * 0.5;
+      const minSide = Math.min(this.cssWidth, this.cssHeight);
+      this.worldScale = (minSide * 0.446) / WORLD_RADIUS;
+    }
   }
 
   resize(): void {
@@ -85,10 +111,7 @@ export class CanvasRenderer {
       this.canvas.height = Math.round(h * dpr);
     }
 
-    this.centerX = this.cssWidth / 2;
-    this.centerY = this.cssHeight * 0.495;
-    const minSide = Math.min(this.cssWidth, this.cssHeight);
-    this.worldScale = (minSide * 0.432) / WORLD_RADIUS;
+    this.recomputeProjection();
   }
 
   clientToWorld(clientX: number, clientY: number): { x: number; y: number } {
@@ -142,6 +165,10 @@ export class CanvasRenderer {
   }
 
   render(state: GameState, dragVisual: DragVisualState | null): void {
+    if (this.layoutMode !== state.mode) {
+      this.layoutMode = state.mode;
+      this.recomputeProjection();
+    }
     const ctx = this.ctx;
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -178,8 +205,9 @@ export class CanvasRenderer {
     // 9. Center Array Core (lotus mandala + rotating rune rings + live Taiji emblem)
     this.drawArrayCore(ctx, state);
 
-    // 10. Orbiting phantom swords (万剑归宗)
+    // 10. Orbiting phantom swords (万剑归宗) & hovered/selected spirit reach preview
     this.drawPhantomSwords(ctx, state);
+    this.drawSelectedRangePreview(ctx, state);
 
     // 11. Orbital slots, live synergy placement hints & luminous Spirit Artifacts
     this.drawOrbitalSlots(ctx, state, dragVisual);
@@ -616,30 +644,31 @@ export class CanvasRenderer {
       });
     }
 
-    // 5. 对角连携 (180° Opposition tether beams with flowing luminous beads)
+    // 5. 对角连携 (180° Opposition tether beams with bold luminous aura & flowing beads)
     for (const link of syn.oppositions) {
-      const shimmer = 0.72 + Math.sin(state.time * 7.5 + link.slotA) * 0.2;
+      const shimmer = 0.78 + Math.sin(state.time * 8.0 + link.slotA) * 0.22;
       ctx.save();
       ctx.strokeStyle = link.color;
-      ctx.globalAlpha = 0.26 * shimmer;
-      ctx.lineWidth = 8;
+      ctx.globalAlpha = 0.34 * shimmer;
+      ctx.lineWidth = 13;
+      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(link.x1, link.y1);
       ctx.lineTo(link.x2, link.y2);
       ctx.stroke();
 
-      ctx.globalAlpha = 0.82 * shimmer;
-      ctx.lineWidth = 2.1;
+      ctx.globalAlpha = 0.92 * shimmer;
+      ctx.lineWidth = 3.2;
       ctx.stroke();
 
       ctx.strokeStyle = PALETTE.paperWhite;
-      ctx.globalAlpha = 0.72;
-      ctx.lineWidth = 0.9;
+      ctx.globalAlpha = 0.86;
+      ctx.lineWidth = 1.3;
       ctx.stroke();
 
-      ctx.globalAlpha = 0.92;
-      this.drawFlowingBeads(ctx, link.x1, link.y1, link.x2, link.y2, link.color, state.time, link.slotA * 0.2, 2);
-      this.drawFlowingBeads(ctx, link.x2, link.y2, link.x1, link.y1, PALETTE.gold, state.time, link.slotA * 0.2 + 0.5, 1);
+      ctx.globalAlpha = 0.96;
+      this.drawFlowingBeads(ctx, link.x1, link.y1, link.x2, link.y2, link.color, state.time, link.slotA * 0.2, 3);
+      this.drawFlowingBeads(ctx, link.x2, link.y2, link.x1, link.y1, PALETTE.gold, state.time, link.slotA * 0.2 + 0.5, 2);
       ctx.restore();
     }
 
@@ -718,21 +747,38 @@ export class CanvasRenderer {
       ctx.save();
       ctx.translate(r.x, r.y);
       ctx.strokeStyle = r.color;
-      ctx.globalAlpha = alpha * (r.style === 'thunder' ? 0.92 : 0.78);
+      ctx.globalAlpha = alpha * (r.style === 'thunder' ? 0.96 : 0.9);
       ctx.lineWidth =
         r.style === 'thunder'
-          ? 3.8
+          ? 4.6
           : r.style === 'shatter' || r.style === 'quadrant'
-            ? 2.6
+            ? 3.8
             : r.style === 'frost'
-              ? 2.2
-              : 1.9;
+              ? 3.2
+              : 2.8;
 
       if (r.style === 'thunder') {
-        const g = ctx.createRadialGradient(0, 0, 2, 0, 0, Math.max(8, r.radius));
-        g.addColorStop(0, `rgba(255, 250, 232, ${(alpha * 0.45).toFixed(3)})`);
-        g.addColorStop(0.55, `rgba(197, 144, 50, ${(alpha * 0.24).toFixed(3)})`);
+        const g = ctx.createRadialGradient(0, 0, 4, 0, 0, Math.max(10, r.radius));
+        g.addColorStop(0, `rgba(255, 250, 232, ${(alpha * 0.58).toFixed(3)})`);
+        g.addColorStop(0.55, `rgba(218, 152, 42, ${(alpha * 0.34).toFixed(3)})`);
         g.addColorStop(1, 'rgba(60, 148, 135, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(10, r.radius), 0, TAU);
+        ctx.fill();
+      } else if (r.style === 'frost' || r.style === 'shatter') {
+        const g = ctx.createRadialGradient(0, 0, 6, 0, 0, Math.max(8, r.radius));
+        g.addColorStop(0, `rgba(70, 119, 168, ${(alpha * 0.22).toFixed(3)})`);
+        g.addColorStop(0.7, `rgba(125, 169, 209, ${(alpha * 0.14).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(70, 119, 168, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(8, r.radius), 0, TAU);
+        ctx.fill();
+      } else if (r.style === 'yin' || r.style === 'yang' || r.style === 'lotus') {
+        const g = ctx.createRadialGradient(0, 0, 4, 0, 0, Math.max(8, r.radius));
+        g.addColorStop(0, hexToRgba(r.color, alpha * 0.26));
+        g.addColorStop(1, hexToRgba(r.color, 0));
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.arc(0, 0, Math.max(8, r.radius), 0, TAU);
@@ -751,13 +797,35 @@ export class CanvasRenderer {
         }
         ctx.closePath();
         ctx.stroke();
-        if (r.style === 'shatter') {
-          ctx.strokeStyle = PALETTE.violet;
-          ctx.globalAlpha = alpha * 0.55;
+
+        // Secondary luminous inner polygon for high readability on Xuan paper
+        ctx.globalAlpha = alpha * 0.52;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let i = 0; i < r.sides; i++) {
+          const a = (i / r.sides) * TAU;
+          const x = Math.cos(a) * r.radius * 0.84;
+          const y = Math.sin(a) * r.radius * 0.84;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.stroke();
+
+        if (r.style === 'shatter' || r.style === 'frost') {
+          ctx.strokeStyle = r.style === 'shatter' ? PALETTE.violet : '#7da9d1';
+          ctx.globalAlpha = alpha * 0.72;
+          ctx.lineWidth = 2.0;
           ctx.rotate(Math.PI / r.sides);
           ctx.stroke();
         }
       } else {
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(2, r.radius), 0, TAU);
+        ctx.stroke();
+
+        ctx.globalAlpha = alpha * 0.45;
+        ctx.lineWidth = 6.5;
         ctx.beginPath();
         ctx.arc(0, 0, Math.max(2, r.radius), 0, TAU);
         ctx.stroke();
@@ -1041,6 +1109,35 @@ export class CanvasRenderer {
       ctx.stroke();
       ctx.restore();
     }
+    ctx.restore();
+  }
+
+  private drawSelectedRangePreview(ctx: CanvasRenderingContext2D, state: GameState): void {
+    if (state.mode !== 'play') return;
+    const ref = state.selectedSlot ?? state.hoveredSlot;
+    if (!ref || ref.kind !== 'ring') return;
+    const ring = state.rings[ref.ring];
+    const sp = ring.slots[ref.slot];
+    if (!sp) return;
+
+    const def = SPIRIT_MAP[sp.defId];
+    const pos = getSlotPosition(ring, ref.slot);
+    const previewR = Math.min(WORLD_RADIUS * 0.92, def.range);
+
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+    ctx.fillStyle = hexToRgba(def.visual.primary, 0.055);
+    ctx.beginPath();
+    ctx.arc(0, 0, previewR, 0, TAU);
+    ctx.fill();
+
+    ctx.strokeStyle = hexToRgba(def.visual.primary, 0.45);
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([7, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, previewR, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
     ctx.restore();
   }
 
@@ -1424,15 +1521,22 @@ export class CanvasRenderer {
   }
 
   private drawProjectile(ctx: CanvasRenderingContext2D, p: ProjectileEntity): void {
-    // Luminous tapered trail
+    // Bold luminous tapered ribbon trail
     if (p.trail.length > 1) {
       ctx.save();
       ctx.lineCap = 'round';
       for (let i = 1; i < p.trail.length; i++) {
         const a = i / p.trail.length;
         ctx.strokeStyle = p.color;
-        ctx.globalAlpha = a * 0.52;
-        ctx.lineWidth = Math.max(1.1, p.radius * 0.54 * a);
+        ctx.globalAlpha = a * 0.3;
+        ctx.lineWidth = Math.max(3.2, p.radius * 1.45 * a);
+        ctx.beginPath();
+        ctx.moveTo(p.trail[i - 1].x, p.trail[i - 1].y);
+        ctx.lineTo(p.trail[i].x, p.trail[i].y);
+        ctx.stroke();
+
+        ctx.globalAlpha = a * 0.78;
+        ctx.lineWidth = Math.max(1.8, p.radius * 0.72 * a);
         ctx.beginPath();
         ctx.moveTo(p.trail[i - 1].x, p.trail[i - 1].y);
         ctx.lineTo(p.trail[i].x, p.trail[i].y);
@@ -1446,58 +1550,90 @@ export class CanvasRenderer {
     ctx.rotate(p.angle);
 
     if (p.kind === 'sword' || p.kind === 'feather' || p.kind === 'star_sword') {
-      const len = p.kind === 'star_sword' ? 15 : p.kind === 'sword' ? 14 : 9.5;
-      ctx.fillStyle = p.color;
+      const len = p.kind === 'star_sword' ? 20 : p.kind === 'sword' ? 18.5 : 13;
+      const halfW = p.kind === 'star_sword' ? 6.2 : p.kind === 'sword' ? 5.6 : 4.2;
+
+      // Soft outer glow halo
+      ctx.fillStyle = hexToRgba(p.color, 0.28);
       ctx.beginPath();
-      ctx.moveTo(len, 0);
-      ctx.lineTo(-len * 0.4, 4.4);
-      ctx.lineTo(-len * 0.78, 0);
-      ctx.lineTo(-len * 0.4, -4.4);
+      ctx.moveTo(len + 4, 0);
+      ctx.lineTo(-len * 0.45, halfW + 3);
+      ctx.lineTo(-len * 0.9, 0);
+      ctx.lineTo(-len * 0.45, -halfW - 3);
       ctx.closePath();
       ctx.fill();
 
-      ctx.strokeStyle = p.kind === 'star_sword' ? PALETTE.paperWhite : PALETTE.paperWhite;
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(-len * 0.4, 0);
-      ctx.lineTo(len * 0.85, 0);
-      ctx.stroke();
-    } else if (p.kind === 'crescent') {
-      ctx.strokeStyle = p.color;
-      ctx.lineWidth = 4.6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(-p.radius * 0.35, 0, p.radius * 0.88, -1.0, 1.0);
-      ctx.stroke();
-
-      ctx.strokeStyle = p.secondaryColor;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(-p.radius * 0.25, 0, p.radius * 0.84, -0.82, 0.82);
-      ctx.stroke();
-    } else if (p.kind === 'meteor' || p.kind === 'alignment_meteor') {
       ctx.fillStyle = p.color;
       ctx.beginPath();
-      ctx.moveTo(11, 0);
-      ctx.lineTo(0, 6);
-      ctx.lineTo(-11, 0);
-      ctx.lineTo(0, -6);
+      ctx.moveTo(len, 0);
+      ctx.lineTo(-len * 0.4, halfW);
+      ctx.lineTo(-len * 0.8, 0);
+      ctx.lineTo(-len * 0.4, -halfW);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = PALETTE.paperWhite;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.45, 0);
+      ctx.lineTo(len * 0.9, 0);
+      ctx.stroke();
+    } else if (p.kind === 'crescent') {
+      ctx.strokeStyle = hexToRgba(p.color, 0.32);
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(-p.radius * 0.35, 0, p.radius * 0.92, -1.06, 1.06);
+      ctx.stroke();
+
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 6.8;
+      ctx.beginPath();
+      ctx.arc(-p.radius * 0.35, 0, p.radius * 0.9, -1.02, 1.02);
+      ctx.stroke();
+
+      ctx.strokeStyle = PALETTE.paperWhite;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(-p.radius * 0.25, 0, p.radius * 0.86, -0.84, 0.84);
+      ctx.stroke();
+    } else if (p.kind === 'meteor' || p.kind === 'alignment_meteor') {
+      const aura = ctx.createRadialGradient(0, 0, 2, 0, 0, 18);
+      aura.addColorStop(0, hexToRgba(p.color, 0.46));
+      aura.addColorStop(1, hexToRgba(p.color, 0));
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, 0, TAU);
+      ctx.fill();
+
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.moveTo(15, 0);
+      ctx.lineTo(0, 8.2);
+      ctx.lineTo(-14, 0);
+      ctx.lineTo(0, -8.2);
       ctx.closePath();
       ctx.fill();
 
       ctx.fillStyle = PALETTE.paperWhite;
       ctx.beginPath();
-      ctx.arc(1.5, 0, 2.8, 0, TAU);
+      ctx.arc(2, 0, 3.8, 0, TAU);
       ctx.fill();
     } else {
+      ctx.fillStyle = hexToRgba(p.color, 0.28);
+      ctx.beginPath();
+      ctx.arc(0, 0, p.radius * 1.55, 0, TAU);
+      ctx.fill();
+
       ctx.fillStyle = p.color;
       ctx.beginPath();
-      ctx.arc(0, 0, p.radius * 0.7, 0, TAU);
+      ctx.arc(0, 0, p.radius * 0.9, 0, TAU);
       ctx.fill();
-      ctx.strokeStyle = p.secondaryColor;
-      ctx.lineWidth = 1.3;
+
+      ctx.strokeStyle = PALETTE.paperWhite;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(0, 0, p.radius * 1.02, 0, TAU);
+      ctx.arc(0, 0, p.radius * 0.55, 0, TAU);
       ctx.stroke();
     }
 
@@ -1513,8 +1649,8 @@ export class CanvasRenderer {
       ctx.lineCap = 'round';
 
       ctx.strokeStyle = bolt.color;
-      ctx.globalAlpha = alpha * 0.38;
-      ctx.lineWidth = bolt.width * 2.8;
+      ctx.globalAlpha = alpha * 0.42;
+      ctx.lineWidth = bolt.width * 4.2;
       ctx.beginPath();
       bolt.points.forEach((pt, idx) => {
         if (idx === 0) ctx.moveTo(pt.x, pt.y);
@@ -1522,14 +1658,26 @@ export class CanvasRenderer {
       });
       ctx.stroke();
 
-      ctx.globalAlpha = alpha * 0.96;
-      ctx.lineWidth = bolt.width;
+      ctx.globalAlpha = alpha * 0.98;
+      ctx.lineWidth = bolt.width * 1.35;
       ctx.stroke();
 
       ctx.strokeStyle = PALETTE.paperWhite;
-      ctx.globalAlpha = alpha * 0.85;
-      ctx.lineWidth = Math.max(0.9, bolt.width * 0.42);
+      ctx.globalAlpha = alpha * 0.94;
+      ctx.lineWidth = Math.max(1.3, bolt.width * 0.55);
       ctx.stroke();
+
+      // Crackling star flash at impact endpoint
+      const tip = bolt.points[bolt.points.length - 1];
+      ctx.fillStyle = bolt.color;
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, Math.max(4, bolt.width * 1.8), 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = PALETTE.paperWhite;
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, Math.max(2, bolt.width * 0.85), 0, TAU);
+      ctx.fill();
       ctx.restore();
     }
   }
@@ -1561,27 +1709,42 @@ export class CanvasRenderer {
 
   private drawCallouts(ctx: CanvasRenderingContext2D, state: GameState): void {
     for (const c of state.callouts) {
-      const alpha = Math.min(1, (c.life / c.maxLife) * 1.6);
+      const alpha = Math.min(1, (c.life / c.maxLife) * 1.65);
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.font = `700 ${c.size}px "Noto Serif SC", "Songti SC", serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
+      const isDamage = c.kind === 'damage' || c.text.startsWith('-');
+      if (isDamage) {
+        ctx.font = `700 ${c.size}px "Georgia", "PingFang SC", sans-serif`;
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = 'rgba(251, 247, 239, 0.94)';
+        ctx.strokeText(c.text, c.x, c.y);
+        ctx.fillStyle = c.color;
+        ctx.fillText(c.text, c.x, c.y);
+        ctx.restore();
+        continue;
+      }
+
+      ctx.font = `700 ${c.size}px "Noto Serif SC", "Songti SC", serif`;
       const textW = ctx.measureText(c.text).width;
-      const padX = c.size >= 15 ? 12 : 9;
-      const pillH = c.size + 9;
+      const padX = c.size >= 15 ? 14 : 11;
+      const pillH = c.size + 11;
       const pillW = textW + padX * 2;
-      ctx.fillStyle = 'rgba(251, 247, 239, 0.94)';
+
+      ctx.shadowColor = 'rgba(32, 24, 16, 0.16)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 2;
+      ctx.fillStyle = 'rgba(253, 249, 240, 0.96)';
       ctx.strokeStyle = c.color;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.75;
       ctx.beginPath();
       ctx.roundRect(c.x - pillW / 2, c.y - pillH / 2, pillW, pillH, pillH / 2);
       ctx.fill();
-      ctx.globalAlpha = alpha * 0.58;
+      ctx.shadowColor = 'transparent';
       ctx.stroke();
 
-      ctx.globalAlpha = alpha;
       ctx.fillStyle = c.color;
       ctx.fillText(c.text, c.x, c.y + 0.5);
       ctx.restore();

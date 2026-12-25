@@ -35,7 +35,7 @@ const STEP_COPY: Record<1 | 2 | 3 | 4, StepMeta> = {
     badge: '第 1 步 · 布阵落子',
     title: '把「青瓷飞剑」拖到金色圆圈',
     bodyHtml:
-      '从下方亮框里的<strong>器灵囊</strong>拖动「青瓷飞剑」至阵环金色圆圈（或先点它再点圆圈）。<br/>与对面飞剑 <strong>180° 对称落子</strong>，立刻连出<strong>【对角连携】</strong>激光切妖！',
+      '从右侧亮框里的<strong>器灵囊</strong>向左拖动「青瓷飞剑」至阵环金色圆圈（或先点它再点圆圈）。<br/>与对面飞剑 <strong>180° 对称落子</strong>，立刻连出<strong>【对角连携】</strong>激光切妖！',
     showNext: false,
   },
   2: {
@@ -43,7 +43,7 @@ const STEP_COPY: Record<1 | 2 | 3 | 4, StepMeta> = {
     badge: '第 2 步 · 招募升阶',
     title: '用灵石招募新器灵入阵',
     bodyHtml:
-      '点击下方亮框中的器灵卡片即可招募入囊。<br/>凑齐 <strong>3 枚同名器灵</strong>即可<strong>【三合一升阶】</strong>，阵纹光效与威力大幅进化！',
+      '点击右侧亮框中的器灵卡片即可招募入囊。<br/>凑齐 <strong>3 枚同名器灵</strong>将自动<strong>【三合一升阶】</strong>，阵纹光效与威力倍增！',
     showNext: true,
   },
   3: {
@@ -59,7 +59,7 @@ const STEP_COPY: Record<1 | 2 | 3 | 4, StepMeta> = {
     badge: '第 4 步 · 开启演阵',
     title: '大阵已成 · 点击开启演阵',
     bodyHtml:
-      '点击右下角亮框内的<strong>【开启演阵】</strong>放出首波墨妖，观赏你的几何法阵自动运转、联手退敌！',
+      '点击右上角亮框内的<strong>【开启演阵】</strong>开始无尽推演！战斗中点击阵面或按空格可释放<strong>【阵眼天雷】</strong>。',
     showNext: false,
   },
 };
@@ -643,8 +643,6 @@ export class TutorialOverlay {
     elapsedSec: number,
     pulse: number
   ): void {
-    const vw = window.innerWidth;
-
     // Locate starter spirit tile in bench (default index 0, fallback to first occupied bench slot)
     let benchIdx = state.bench.findIndex((sp) => sp !== null);
     if (benchIdx < 0) benchIdx = 0;
@@ -676,20 +674,18 @@ export class TutorialOverlay {
     const srcBox = benchSlotEl ? makeRectBox(benchSlotEl.getBoundingClientRect(), 6, 12) : null;
 
     this.setSpotlight(this.spotA, srcBox, pulse, {
-      label: '◀ ① 按住拖动（或点击）',
-      position: 'right',
+      label: '① 按住向左拖动（或点击）',
+      position: 'bottom',
     });
     this.setSpotlight(this.spotB, dstBox, pulse, {
       label: '② 放到此金色圆圈',
       position: 'bottom',
     });
 
-    // Position large callout banner cleanly to the center-right of the orbital array
-    const calloutW = this.calloutEl.offsetWidth || 384;
-    const calloutH = this.calloutEl.offsetHeight || 176;
-    const desiredLeft = Math.min(vw - calloutW - 22, Math.max(dstBox.cx + 180, vw * 0.655));
-    const desiredTop = clamp(dstBox.cy - calloutH * 0.85, 76, window.innerHeight - 155 - calloutH);
-    this.positionCallout(desiredLeft, desiredTop);
+    // Position large callout banner cleanly in upper-left open stage (zero overlap with side panels, spotlights, or right-to-center arrow!)
+    const calloutW = this.calloutEl.offsetWidth || 340;
+    const desiredLeft = clamp(252, 18, Math.max(18, dstBox.cx - calloutW - 22));
+    this.positionCallout(desiredLeft, 72);
 
     if (!srcBox) {
       this.hideArrow();
@@ -697,15 +693,15 @@ export class TutorialOverlay {
       return;
     }
 
-    // Sweeping curved dashed arrow from top edge of starter tile -> bottom-left edge of golden target slot
-    const startPt: Point = { x: srcBox.cx - 2, y: srcBox.y - 6 };
+    // Horizontal sweeping curved dashed arrow from left edge of Right Panel starter tile -> right edge of central target slot
+    const startPt: Point = { x: srcBox.x - 8, y: srcBox.cy };
     const endPt: Point = {
-      x: dstBox.cx - dstRadius * 0.72,
-      y: dstBox.cy + dstRadius * 0.66,
+      x: dstBox.cx + dstRadius + 8,
+      y: dstBox.cy - 4,
     };
     const ctrlPt: Point = {
-      x: Math.min(startPt.x, endPt.x) - 64,
-      y: (startPt.y + endPt.y) * 0.52,
+      x: (startPt.x + endPt.x) * 0.5,
+      y: Math.min(startPt.y, endPt.y) - 34,
     };
 
     this.setArrow(startPt, ctrlPt, endPt, nowSec);
@@ -723,12 +719,12 @@ export class TutorialOverlay {
     // Fade down the demo hand slightly while the user is actively dragging their real cursor
     this.demoLayer.style.opacity = isUserDragging ? '0.14' : '1';
 
-    // Continuous 2.8s drag loop along the exact curve from tile center -> slot center
+    // Continuous 2.8s drag loop along the exact horizontal curve from right-panel tile center -> center ring slot
     const p0: Point = { x: srcBox.cx, y: srcBox.cy };
     const p1: Point = { x: dstBox.cx, y: dstBox.cy };
     const cp: Point = {
-      x: Math.min(p0.x, p1.x) - 68,
-      y: (p0.y + p1.y) * 0.52,
+      x: (p0.x + p1.x) * 0.5,
+      y: Math.min(p0.y, p1.y) - 40,
     };
 
     const cycle = (elapsedSec % 2.8) / 2.8;
@@ -788,7 +784,7 @@ export class TutorialOverlay {
   private updateSingleTargetClickStep(
     targetEl: HTMLElement | null,
     tag: { label: string; position: 'top' | 'bottom' | 'right' } | undefined,
-    calloutPlacement: 'above-left' | 'right' | 'above-right',
+    calloutPlacement: 'left-of-target' | 'right-of-target',
     nowSec: number,
     elapsedSec: number,
     pulse: number
@@ -810,32 +806,24 @@ export class TutorialOverlay {
     const calloutH = this.calloutEl.offsetHeight || 168;
     let calloutRect: DOMRect;
 
-    if (calloutPlacement === 'above-left') {
-      calloutRect = this.positionCallout(Math.max(24, box.x), box.y - calloutH - 86);
-    } else if (calloutPlacement === 'right') {
+    if (calloutPlacement === 'right-of-target') {
       calloutRect = this.positionCallout(box.x + box.w + 84, box.y - 10);
     } else {
-      calloutRect = this.positionCallout(box.x + box.w - calloutW, box.y - calloutH - 88);
+      calloutRect = this.positionCallout(box.x - calloutW - 84, box.cy - calloutH * 0.45);
     }
 
-    // Sweeping arrow from callout edge straight to spotlight box
+    // Sweeping horizontal arrow from callout edge straight to spotlight box
     let p0: Point;
     let p1: Point;
     let cp: Point;
-    if (calloutPlacement === 'right') {
+    if (calloutPlacement === 'right-of-target') {
       p0 = { x: calloutRect.left - 8, y: calloutRect.top + calloutRect.height * 0.42 };
       p1 = { x: box.x + box.w + 8, y: box.cy };
       cp = { x: (p0.x + p1.x) * 0.5, y: Math.min(p0.y, p1.y) - 24 };
     } else {
-      p0 = {
-        x: clamp(box.cx + (calloutPlacement === 'above-left' ? 46 : -44), calloutRect.left + 44, calloutRect.right - 44),
-        y: calloutRect.bottom + 8,
-      };
-      p1 = { x: box.cx, y: box.y - 10 };
-      cp = {
-        x: (p0.x + p1.x) * 0.5 + (calloutPlacement === 'above-left' ? 24 : -24),
-        y: (p0.y + p1.y) * 0.5,
-      };
+      p0 = { x: calloutRect.right + 8, y: calloutRect.top + calloutRect.height * 0.45 };
+      p1 = { x: box.x - 8, y: box.cy };
+      cp = { x: (p0.x + p1.x) * 0.5, y: Math.min(p0.y, p1.y) - 24 };
     }
     this.setArrow(p0, cp, p1, nowSec);
 
@@ -877,16 +865,16 @@ export class TutorialOverlay {
     const target =
       document.querySelector<HTMLElement>('#shop-offers .shop-card:not(:disabled)') ??
       document.querySelector<HTMLElement>('#shop-offers .shop-card');
-    this.updateSingleTargetClickStep(target, undefined, 'above-left', nowSec, elapsedSec, pulse);
+    this.updateSingleTargetClickStep(target, undefined, 'left-of-target', nowSec, elapsedSec, pulse);
   }
 
   private updateStep3RingDir(nowSec: number, elapsedSec: number, pulse: number): void {
     const target = document.querySelector<HTMLElement>('#ring-dir-controls .ring-dir-btn');
-    this.updateSingleTargetClickStep(target, undefined, 'right', nowSec, elapsedSec, pulse);
+    this.updateSingleTargetClickStep(target, undefined, 'right-of-target', nowSec, elapsedSec, pulse);
   }
 
   private updateStep4StartWave(nowSec: number, elapsedSec: number, pulse: number): void {
     const target = document.getElementById('btn-start-wave');
-    this.updateSingleTargetClickStep(target, undefined, 'above-right', nowSec, elapsedSec, pulse);
+    this.updateSingleTargetClickStep(target, undefined, 'left-of-target', nowSec, elapsedSec, pulse);
   }
 }

@@ -253,6 +253,7 @@ export interface WaveDef {
   title: string;
   subtitle: string;
   isBossWave: boolean;
+  bossName?: string;
   clearBonus: number;
   groups: WaveSpawnGroup[];
 }
@@ -379,6 +380,7 @@ export interface FloatingCallout {
   life: number;
   maxLife: number;
   size: number;
+  kind?: 'seal' | 'damage';
 }
 
 export interface ShopOffer {

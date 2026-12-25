@@ -4,7 +4,6 @@ import type { MetaUpgradeId } from '../data/metaUpgrades.ts';
 import {
   BENCH_SIZE,
   CORE_RADIUS,
-  MAX_STANDARD_WAVE,
   PALETTE,
   RING_CONFIGS,
   WORLD_RADIUS,
@@ -164,10 +163,10 @@ export class AuraArrayEngine {
       mode: 'title',
       phase: 'prep',
       wave: 1,
-      endless: false,
+      endless: true,
       speedMultiplier: 1,
       paused: false,
-      autoMerge: false,
+      autoMerge: true,
       galleryTargets: true,
       activeGalleryId: GALLERY_PRESETS[0].id,
       tutorialStep: 0,
@@ -178,7 +177,7 @@ export class AuraArrayEngine {
       coreHitFlash: 0,
       coreHealFlash: 0,
 
-      essence: 10 + bonuses.startEssenceBonus,
+      essence: 14 + bonuses.startEssenceBonus,
       rerollCost: 2,
       totalKills: 0,
       elitesSlain: 0,
@@ -425,14 +424,14 @@ export class AuraArrayEngine {
     s.mode = 'play';
     s.phase = 'prep';
     s.wave = 1;
-    s.endless = false;
+    s.endless = true;
     s.paused = false;
     s.coreMaxHp = 120 + bonuses.coreMaxHpBonus;
     s.coreHp = s.coreMaxHp;
     s.coreShield = 0;
     s.coreHitFlash = 0;
     s.coreHealFlash = 0;
-    s.essence = 10 + bonuses.startEssenceBonus;
+    s.essence = 14 + bonuses.startEssenceBonus;
     s.rerollCost = 2;
     s.totalKills = 0;
     s.elitesSlain = 0;
@@ -1538,7 +1537,67 @@ export class AuraArrayEngine {
       bossSummonTimer: 4.5,
       age: 0,
     };
+    if (kind === 'boss' && this.state.mode === 'play') {
+      const waveDef = getWaveDef(this.state.wave);
+      this.state.screenShake = Math.max(this.state.screenShake, 6.5);
+      this.pushSealCallout(
+        0,
+        -CORE_RADIUS - 42,
+        `❖ 首领降临 · ${waveDef.bossName ?? '墨印首领'}`,
+        PALETTE.cinnabar,
+        15
+      );
+    }
     this.state.enemies.push(enemy);
+  }
+
+  private pushSealCallout(
+    x: number,
+    y: number,
+    text: string,
+    color: string,
+    size = 13,
+    life = 1.15
+  ): void {
+    const s = this.state;
+    const prefix = text.slice(0, 6);
+    if (s.callouts.some((c) => c.kind !== 'damage' && c.text.startsWith(prefix))) {
+      return;
+    }
+    if (s.callouts.length >= 16) {
+      const dmgIdx = s.callouts.findIndex((c) => c.kind === 'damage');
+      if (dmgIdx >= 0) s.callouts.splice(dmgIdx, 1);
+      else s.callouts.shift();
+    }
+    s.callouts.push({
+      x,
+      y,
+      vy: -22,
+      text,
+      color,
+      life,
+      maxLife: life,
+      size,
+      kind: 'seal',
+    });
+  }
+
+  private pushDamageNumber(x: number, y: number, amount: number, color: string): void {
+    const s = this.state;
+    if (s.mode === 'title') return;
+    const dmgCount = s.callouts.reduce((acc, c) => acc + (c.kind === 'damage' ? 1 : 0), 0);
+    if (dmgCount >= 10) return;
+    s.callouts.push({
+      x: x + (Math.random() - 0.5) * 16,
+      y: y - 10,
+      vy: -38,
+      text: `-${Math.round(amount)}`,
+      color,
+      life: 0.62,
+      maxLife: 0.62,
+      size: amount >= 45 ? 14 : 11.5,
+      kind: 'damage',
+    });
   }
 
   private syncShieldArcs(): void {
@@ -2072,9 +2131,10 @@ export class AuraArrayEngine {
               e.slowTimer = Math.max(e.slowTimer, 1.0);
               e.slowFactor = Math.min(e.slowFactor, 0.72);
             }
-            if (Math.random() < 0.35) {
-              this.spawnBurstParticles(e.x, e.y, link.color, 2);
+            if (Math.random() < 0.5) {
+              this.spawnBurstParticles(e.x, e.y, link.color, 3);
             }
+            this.pushSealCallout(e.x, e.y - 20, '✦ 对角连携', link.color, 12.5, 0.95);
           }
         }
       }
@@ -2102,6 +2162,7 @@ export class AuraArrayEngine {
           sides: 3,
         });
 
+        let triadHits = 0;
         for (const e of s.enemies) {
           if (e.hp <= 0) continue;
           const inside = isPointInTriangle(e.x, e.y, a, b, c);
@@ -2111,7 +2172,11 @@ export class AuraArrayEngine {
             distancePointToSegment(e.x, e.y, c.x, c.y, a.x, a.y) <= e.radius + 16;
           if (inside || nearEdge) {
             this.damageEnemy(e, tri.power * synMetaMult);
+            triadHits += 1;
           }
+        }
+        if (triadHits > 0) {
+          this.pushSealCallout(0, -getRingRadius(1) * 0.65, '△ 三才护阵', tri.color, 13, 1.0);
         }
       }
     }
@@ -2125,6 +2190,7 @@ export class AuraArrayEngine {
         s.synergy.taijiPhase = phase === 'yin' ? 'yang' : 'yin';
         const maxR = getRingRadius(1) + 55;
         if (phase === 'yin') {
+          this.pushSealCallout(0, -CORE_RADIUS - 28, '☯ 太阴聚涡', '#2d4b6a', 13, 1.0);
           s.ripples.push({
             x: 0,
             y: 0,
@@ -2138,12 +2204,13 @@ export class AuraArrayEngine {
           for (const e of s.enemies) {
             const dist = Math.hypot(e.x, e.y);
             if (dist <= maxR + e.radius) {
-              this.damageEnemy(e, s.synergy.taijiPower * 0.85);
+              this.damageEnemy(e, s.synergy.taijiPower * 0.85 * synMetaMult);
               e.slowTimer = Math.max(e.slowTimer, 2.5);
               e.slowFactor = Math.min(e.slowFactor, 0.5);
             }
           }
         } else {
+          this.pushSealCallout(0, -CORE_RADIUS - 28, '☯ 太阳震爆', PALETTE.gold, 13, 1.0);
           s.ripples.push({
             x: 0,
             y: 0,
@@ -2157,7 +2224,7 @@ export class AuraArrayEngine {
           for (const e of s.enemies) {
             const dist = Math.hypot(e.x, e.y);
             if (dist <= maxR + 30 + e.radius && dist > 1) {
-              this.damageEnemy(e, s.synergy.taijiPower * 1.15);
+              this.damageEnemy(e, s.synergy.taijiPower * 1.15 * synMetaMult);
               const push = 38 * (1 - e.knockbackResist);
               e.x += (e.x / dist) * push;
               e.y += (e.y / dist) * push;
@@ -2187,14 +2254,19 @@ export class AuraArrayEngine {
           sides: 4,
         });
         // Four cardinal shock bursts from each vertex
+        let qHits = 0;
         for (const pt of q.points) {
-          this.spawnBurstParticles(pt.x, pt.y, q.color, 6);
+          this.spawnBurstParticles(pt.x, pt.y, q.color, 8);
           for (const e of s.enemies) {
             if (e.hp <= 0) continue;
             if (Math.hypot(e.x - pt.x, e.y - pt.y) <= 105 + e.radius) {
               this.damageEnemy(e, q.power * synMetaMult);
+              qHits += 1;
             }
           }
+        }
+        if (qHits > 0) {
+          this.pushSealCallout(0, ringR * 0.55, '❖ 四象震波', q.color, 13.5, 1.05);
         }
       }
     }
@@ -2207,6 +2279,7 @@ export class AuraArrayEngine {
       (s.enemies.length > 0 || (s.mode === 'gallery' && !s.galleryTargets))
     ) {
       s.hexagramPulseTimer = 2.15;
+      this.pushSealCallout(0, -getRingRadius(1) - 18, '✡ 六合星芒', PALETTE.gold, 13.5, 1.05);
       const pts = s.synergy.hexagramPoints;
       const speed = 345;
       for (let i = 0; i < pts.length; i++) {
@@ -2222,8 +2295,8 @@ export class AuraArrayEngine {
           vx: Math.cos(launchA) * speed,
           vy: Math.sin(launchA) * speed,
           speed,
-          damage: s.synergy.hexagramPower * 0.9,
-          radius: 9,
+          damage: s.synergy.hexagramPower * 0.9 * synMetaMult,
+          radius: 10,
           color: PALETTE.gold,
           secondaryColor: PALETTE.celadon,
           life: 1.75,
@@ -2234,7 +2307,7 @@ export class AuraArrayEngine {
           angle: launchA,
           spin: 0,
         });
-        this.spawnBurstParticles(pt.x, pt.y, PALETTE.gold, 4);
+        this.spawnBurstParticles(pt.x, pt.y, PALETTE.gold, 5);
       }
     }
 
@@ -2246,6 +2319,7 @@ export class AuraArrayEngine {
       (s.enemies.length > 0 || (s.mode === 'gallery' && !s.galleryTargets))
     ) {
       s.swordArrayTimer = 2.85;
+      this.pushSealCallout(0, -CORE_RADIUS - 34, '✦ 万剑归宗', PALETTE.celadon, 13.5, 1.05);
       const count = s.synergy.swordArrayCount;
       for (let i = 0; i < count; i++) {
         s.phantomSwords.push({
@@ -2253,7 +2327,7 @@ export class AuraArrayEngine {
           radius: CORE_RADIUS + 26 + (i % 2) * 8,
           life: 0.78 + i * 0.06,
           maxLife: 0.78 + i * 0.06,
-          power: s.synergy.swordArrayPower,
+          power: s.synergy.swordArrayPower * synMetaMult,
           launched: false,
         });
       }
@@ -2302,8 +2376,9 @@ export class AuraArrayEngine {
         if (s.coreHp < s.coreMaxHp) {
           s.coreHp = Math.min(s.coreMaxHp, s.coreHp + 2.5);
           s.coreHealFlash = Math.max(s.coreHealFlash, 0.45);
+          this.pushSealCallout(0, CORE_RADIUS + 24, '✦ 流火温养', PALETTE.cinnabar, 12, 0.95);
         }
-        this.spawnBurstParticles(0, 0, PALETTE.cinnabar, 5);
+        this.spawnBurstParticles(0, 0, PALETTE.cinnabar, 7);
       }
     }
   }
@@ -2314,36 +2389,39 @@ export class AuraArrayEngine {
     source?: SpiritInstance
   ): void {
     const s = this.state;
+    const synMetaMult = s.mode === 'play' ? computeMetaBonuses(this.meta).synergyPowerMult : 1;
+    const finalPower = power * synMetaMult;
+    this.pushSealCallout(origin.x, origin.y - 24, '⚡ 冰雷碎爆', PALETTE.violet, 13.5, 1.0);
     s.ripples.push({
       x: origin.x,
       y: origin.y,
       radius: 10,
-      maxRadius: 92,
+      maxRadius: 104,
       color: PALETTE.frost,
-      life: 0.48,
-      maxLife: 0.48,
+      life: 0.52,
+      maxLife: 0.52,
       style: 'shatter',
       sides: 6,
     });
-    this.spawnBurstParticles(origin.x, origin.y, '#7da9d1', 8);
+    this.spawnBurstParticles(origin.x, origin.y, '#7da9d1', 12);
 
     let hits = 0;
     for (const other of s.enemies) {
       if (other.id === origin.id || other.hp <= 0) continue;
-      if (Math.hypot(other.x - origin.x, other.y - origin.y) <= 135) {
-        this.damageEnemy(other, power, source);
+      if (Math.hypot(other.x - origin.x, other.y - origin.y) <= 145) {
+        this.damageEnemy(other, finalPower, source);
         s.bolts.push({
           points: this.buildJaggedPath(origin.x, origin.y, other.x, other.y, 4),
-          color: hits % 2 === 0 ? '#7da9d1' : PALETTE.violet,
-          life: 0.36,
-          maxLife: 0.36,
-          width: 2.3,
+          color: hits % 2 === 0 ? '#5c95cc' : PALETTE.violet,
+          life: 0.42,
+          maxLife: 0.42,
+          width: 3.1,
         });
         hits += 1;
         if (hits >= 3) break;
       }
     }
-    this.damageEnemy(origin, power * 0.55, source);
+    this.damageEnemy(origin, finalPower * 0.55, source);
   }
 
   private triggerAlignmentBurst(
@@ -2420,24 +2498,19 @@ export class AuraArrayEngine {
       });
     }
 
-    this.spawnBurstParticles(outerPos.x, outerPos.y, PALETTE.gold, 14);
-    const hasRecentAlignCallout = s.callouts.some((c) => c.text.includes('三环交汇'));
-    if (!hasRecentAlignCallout && s.callouts.length < 6) {
-      const calloutR = WORLD_RADIUS * 0.6;
-      const sideOffset = angle < 0 ? 48 : -48;
-      const tx = -Math.sin(angle) * sideOffset;
-      const ty = Math.cos(angle) * sideOffset;
-      s.callouts.push({
-        x: Math.cos(angle) * calloutR + tx,
-        y: Math.sin(angle) * calloutR + ty,
-        vy: -20,
-        text: '三环交汇 · 流星齐射',
-        color: PALETTE.gold,
-        life: 1.15,
-        maxLife: 1.15,
-        size: 13,
-      });
-    }
+    this.spawnBurstParticles(outerPos.x, outerPos.y, PALETTE.gold, 18);
+    const calloutR = WORLD_RADIUS * 0.58;
+    const sideOffset = angle < 0 ? 48 : -48;
+    const tx = -Math.sin(angle) * sideOffset;
+    const ty = Math.cos(angle) * sideOffset;
+    this.pushSealCallout(
+      Math.cos(angle) * calloutR + tx,
+      Math.sin(angle) * calloutR + ty,
+      '☀ 三环齐射',
+      PALETTE.gold,
+      14,
+      1.15
+    );
   }
 
   private spawnProjectile(
@@ -2748,6 +2821,10 @@ export class AuraArrayEngine {
     if (source) {
       source.totalDamage += effective;
     }
+    if (effective >= 18 || e.kind === 'boss') {
+      const col = source ? SPIRIT_MAP[source.defId].visual.primary : PALETTE.cinnabar;
+      this.pushDamageNumber(e.x, e.y, effective, col);
+    }
   }
 
   private onEnemyDefeated(e: EnemyEntity): void {
@@ -2885,15 +2962,10 @@ export class AuraArrayEngine {
     s.projectiles = [];
     s.bolts = [];
 
-    if (!s.endless && s.wave >= MAX_STANDARD_WAVE) {
-      s.phase = 'victory';
-      this.settleCurrentRun(true);
-      this.audio.playVictory();
-    } else {
-      s.phase = 'draft';
-      s.draftOptions = this.generateDraftOptions();
-      this.audio.playWaveClear();
-    }
+    // Pure endless progression: every cleared wave advances into 3-choice Draft!
+    s.phase = 'draft';
+    s.draftOptions = this.generateDraftOptions();
+    this.audio.playWaveClear();
     this.bumpUi();
   }
 
