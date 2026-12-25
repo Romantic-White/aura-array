@@ -86,11 +86,23 @@ export class HudController {
   }
 
   private bindStaticEvents(): void {
-    this.elBtnModePlay.addEventListener('click', () => this.engine.setMode('play'));
-    this.elBtnModeGallery.addEventListener('click', () => this.engine.setMode('gallery'));
+    this.elBtnModePlay.addEventListener('click', () => {
+      this.engine.setMode('play');
+      this.sync();
+    });
+    this.elBtnModeGallery.addEventListener('click', () => {
+      this.engine.setMode('gallery');
+      this.sync();
+    });
 
-    this.elBtnSpeed.addEventListener('click', () => this.engine.toggleSpeed());
-    this.elBtnPause.addEventListener('click', () => this.engine.togglePause());
+    this.elBtnSpeed.addEventListener('click', () => {
+      this.engine.toggleSpeed();
+      this.sync();
+    });
+    this.elBtnPause.addEventListener('click', () => {
+      this.engine.togglePause();
+      this.sync();
+    });
     this.elBtnMute.addEventListener('click', () => {
       this.engine.audio.toggleMute();
       this.syncTopControls();
@@ -112,22 +124,28 @@ export class HudController {
       this.engine.audio.playClick();
       this.helpOpen = false;
       this.engine.setupNewRun();
+      this.sync();
     });
 
     this.elBtnMerge.addEventListener('click', () => {
       this.engine.performAllMerges();
+      this.sync();
     });
     this.elBtnAutoMerge.addEventListener('click', () => {
       this.engine.toggleAutoMerge();
+      this.sync();
     });
     this.elBtnReroll.addEventListener('click', () => {
       this.engine.refreshShopOffers(true);
+      this.sync();
     });
     this.elBtnStartWave.addEventListener('click', () => {
       this.engine.startWave();
+      this.sync();
     });
     this.elBtnGalleryTargets.addEventListener('click', () => {
       this.engine.toggleGalleryTargets();
+      this.sync();
     });
 
     this.elModalBackdrop.addEventListener('click', (ev) => {
@@ -159,6 +177,7 @@ export class HudController {
       btn.addEventListener('click', () => {
         this.engine.audio.playClick();
         this.engine.loadGalleryPreset(preset.id);
+        this.sync();
       });
       this.elGalleryPresets.appendChild(btn);
     }
@@ -223,6 +242,24 @@ export class HudController {
         this.elBtnStartWave.textContent = ctaText;
       }
       this.elBtnStartWave.disabled = s.phase !== 'prep' || this.engine.countBoardSpirits() === 0;
+    }
+
+    // Lightweight in-place text update for live inspected spirit damage & Taiji phase
+    const dmgEl = document.getElementById('inspector-dmg-val');
+    if (dmgEl) {
+      const inspectRef = s.selectedSlot ?? s.hoveredSlot;
+      const spirit = inspectRef ? this.engine.getSlotContent(inspectRef) : null;
+      if (spirit) {
+        const dmgText = `${Math.round(spirit.totalDamage)}`;
+        if (dmgEl.textContent !== dmgText) dmgEl.textContent = dmgText;
+      }
+    }
+    if (s.synergy.taijiActive) {
+      const taijiMeta = this.elSynergyBadges.querySelector<HTMLElement>('[data-synergy-meta="taiji"]');
+      if (taijiMeta) {
+        const nextText = s.synergy.taijiPhase === 'yin' ? '太阴流转' : '太阳震荡';
+        if (taijiMeta.textContent !== nextText) taijiMeta.textContent = nextText;
+      }
     }
   }
 
@@ -289,7 +326,10 @@ export class HudController {
       right.textContent = ring.dir === 1 ? '顺时针 ↻' : '逆时针 ↺';
 
       btn.append(left, right);
-      btn.addEventListener('click', () => this.engine.toggleRingDirection(rIdx));
+      btn.addEventListener('click', () => {
+        this.engine.toggleRingDirection(rIdx);
+        this.sync();
+      });
       this.elRingDirControls.appendChild(btn);
     }
   }
@@ -330,6 +370,7 @@ export class HudController {
 
       const meta = document.createElement('span');
       meta.className = 'synergy-meta';
+      meta.dataset.synergyMeta = kind;
       meta.textContent = status;
 
       row.append(name, meta);
@@ -412,7 +453,7 @@ export class HudController {
       <span>基础威力：<strong>${power}</strong></span>
       <span>施法间隔：<strong>${cd}s</strong></span>
       <span>类别：<strong>${cat.name}</strong></span>
-      <span>累计输出：<strong>${Math.round(spirit.totalDamage)}</strong></span>
+      <span>累计输出：<strong id="inspector-dmg-val">${Math.round(spirit.totalDamage)}</strong></span>
     `;
 
     const note = document.createElement('div');
@@ -432,6 +473,7 @@ export class HudController {
       sellBtn.disabled = this.engine.countAllSpirits() <= 1;
       sellBtn.addEventListener('click', () => {
         this.engine.sellSpiritAt(inspectRef);
+        this.sync();
       });
       actions.appendChild(sellBtn);
       this.elInspectorCard.appendChild(actions);
@@ -526,14 +568,28 @@ export class HudController {
       name.className = 'shop-card-name';
       name.textContent = offer.purchased ? '已招募' : def.name;
 
+      const cat = CATEGORY_LABELS[def.category];
+      const metaRow = document.createElement('div');
+      metaRow.className = 'shop-card-meta';
+
       const cost = document.createElement('span');
       cost.className = 'shop-card-cost';
       cost.textContent = offer.purchased ? '—' : `${offer.cost} 灵石`;
 
-      info.append(name, cost);
+      metaRow.appendChild(cost);
+      if (!offer.purchased) {
+        const tag = document.createElement('span');
+        tag.className = 'shop-card-cat';
+        tag.textContent = cat.name === '护体增幅' ? '护体' : cat.name;
+        tag.style.color = cat.color;
+        metaRow.appendChild(tag);
+      }
+
+      info.append(name, metaRow);
       btn.append(img, info);
       btn.addEventListener('click', () => {
         this.engine.buyShopOffer(offer.id);
+        this.sync();
       });
       this.elShopOffers.appendChild(btn);
     }
@@ -620,6 +676,7 @@ export class HudController {
       card.append(cTitle, cSub, cDesc);
       card.addEventListener('click', () => {
         this.engine.pickDraftOption(opt.id);
+        this.sync();
       });
       grid.appendChild(card);
     }
@@ -656,7 +713,10 @@ export class HudController {
       endlessBtn.type = 'button';
       endlessBtn.className = 'primary-cta cta-compact';
       endlessBtn.textContent = '继续无尽演阵';
-      endlessBtn.addEventListener('click', () => this.engine.continueEndless());
+      endlessBtn.addEventListener('click', () => {
+        this.engine.continueEndless();
+        this.sync();
+      });
       row.appendChild(endlessBtn);
     }
 
@@ -671,7 +731,10 @@ export class HudController {
     retryBtn.type = 'button';
     retryBtn.className = 'icon-btn';
     retryBtn.textContent = '重开一局';
-    retryBtn.addEventListener('click', () => this.engine.setupNewRun());
+    retryBtn.addEventListener('click', () => {
+      this.engine.setupNewRun();
+      this.sync();
+    });
     row.appendChild(retryBtn);
 
     this.elModalContent.append(title, sub, stats, row);
@@ -694,7 +757,7 @@ export class HudController {
         • 布阵期可<strong>拖拽</strong>或<strong>点选再点目标槽</strong>，在器灵囊与三环之间自由换位。<br/>
         • 随时点击左侧「三环转向」切换内/中/外环顺逆时针，精确微调交汇节奏。<br/>
         • 凑齐 3 枚同名同阶器灵可<strong>三合一升阶</strong>（一阶 → 二阶 → 三阶仙器），外观与威力跃升。<br/>
-        • 快捷键：<code>Space</code> 开波/暂停，<code>1/2</code> 倍速，<code>M</code> 静音。
+        • 快捷键：<code>Space</code> 开波/暂停，<code>1</code>/<code>2</code> 倍速，<code>M</code> 静音，<code>Esc</code> 取消选中。
       </div>
       <div class="help-box">
         <h4>四大几何共鸣</h4>

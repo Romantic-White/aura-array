@@ -60,7 +60,7 @@ export class CanvasRenderer {
     this.centerX = this.cssWidth / 2;
     this.centerY = this.cssHeight / 2;
     const minSide = Math.min(this.cssWidth, this.cssHeight);
-    this.worldScale = (minSide * 0.455) / WORLD_RADIUS;
+    this.worldScale = (minSide * 0.436) / WORLD_RADIUS;
   }
 
   clientToWorld(clientX: number, clientY: number): { x: number; y: number } {
@@ -963,11 +963,23 @@ export class CanvasRenderer {
       ctx.font = `700 ${c.size}px "Noto Serif SC", "Songti SC", serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = 'rgba(245, 239, 228, 0.92)';
-      ctx.strokeText(c.text, c.x, c.y);
+
+      const textW = ctx.measureText(c.text).width;
+      const padX = c.size >= 15 ? 12 : 9;
+      const pillH = c.size + 9;
+      const pillW = textW + padX * 2;
+      ctx.fillStyle = 'rgba(251, 247, 239, 0.92)';
+      ctx.strokeStyle = c.color;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.roundRect(c.x - pillW / 2, c.y - pillH / 2, pillW, pillH, pillH / 2);
+      ctx.fill();
+      ctx.globalAlpha = alpha * 0.55;
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha;
       ctx.fillStyle = c.color;
-      ctx.fillText(c.text, c.x, c.y);
+      ctx.fillText(c.text, c.x, c.y + 0.5);
       ctx.restore();
     }
   }

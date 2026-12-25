@@ -135,6 +135,20 @@ body {
   box-shadow: 0 1px 3px rgba(39, 37, 35, 0.12);
 }
 
+.top-center#top-gallery-banner {
+  padding: 5px 15px;
+  border-radius: 999px;
+  background: var(--paper-card-solid);
+  border: 1px solid var(--ink-line);
+  gap: 10px;
+}
+
+#hud-gallery-name {
+  font-family: var(--font-serif);
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+
 .stat-pill {
   display: inline-flex;
   align-items: baseline;
@@ -430,12 +444,22 @@ body {
 .bottom-dock {
   flex: 0 0 116px;
   display: grid;
-  grid-template-columns: minmax(320px, 1.35fr) minmax(300px, 1.25fr) 176px;
-  gap: 12px;
+  grid-template-columns: minmax(320px, 1.35fr) minmax(310px, 1.25fr) 188px;
+  gap: 14px;
   padding: 10px 16px;
   background: rgba(238, 229, 213, 0.94);
   border-top: 1px solid var(--ink-line);
   z-index: 20;
+}
+
+.dock-shop {
+  padding-left: 12px;
+  border-left: 1px dashed var(--ink-line);
+}
+
+.dock-cta {
+  padding-left: 12px;
+  border-left: 1px dashed var(--ink-line);
 }
 
 .dock-section {
@@ -637,10 +661,27 @@ body {
   text-overflow: ellipsis;
 }
 
+.shop-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+}
+
 .shop-card-cost {
   font-size: 11px;
   font-weight: 700;
   color: #9e6c1c;
+  white-space: nowrap;
+}
+
+.shop-card-cat {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(39, 37, 35, 0.05);
+  white-space: nowrap;
 }
 
 /* CTA */
@@ -712,7 +753,7 @@ body {
   flex-direction: column;
   justify-content: center;
   gap: 4px;
-  transition: all 0.15s ease;
+  transition: transform 0.12s ease;
 }
 
 .gallery-card:hover {
@@ -742,6 +783,12 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.gallery-controls .mini-btn {
+  height: 34px;
+  font-size: 12px;
+  border-radius: 8px;
 }
 
 /* ==================== Modals ==================== */
@@ -903,6 +950,18 @@ body {
   font-size: 14px;
 }
 
+.help-box code {
+  display: inline-block;
+  padding: 0 5px;
+  margin: 0 1px;
+  border-radius: 4px;
+  border: 1px solid var(--ink-line);
+  background: var(--paper-card-solid);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  color: var(--ink);
+}
+
 /* ==================== Responsive ==================== */
 @media (max-width: 1080px) {
   .side-left {
@@ -939,6 +998,11 @@ body {
   .bottom-dock {
     flex: 0 0 auto;
     grid-template-columns: 1fr;
+  }
+  .dock-shop,
+  .dock-cta {
+    padding-left: 0;
+    border-left: none;
   }
   .draft-grid,
   .help-grid {

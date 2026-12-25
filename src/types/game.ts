@@ -214,6 +214,7 @@ export interface ProjectileEntity {
   id: string;
   kind: ProjectileKind;
   sourceSpiritId: SpiritId | 'synergy';
+  sourceSpiritUid?: string;
   x: number;
   y: number;
   vx: number;

@@ -1,4 +1,4 @@
-# 器灵布阵 · Aura Array (v0.1.0)
+# 器灵布阵 · Aura Array (v0.1.1)
 
 宣纸水墨几何风格的纯前端修仙轨阵塔防与自走布阵游戏，基于 Vite + TypeScript + HiDPI Canvas2D + Web Audio API 构建，无额外前端框架依赖。
 

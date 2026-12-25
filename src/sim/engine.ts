@@ -986,6 +986,7 @@ export class AuraArrayEngine {
           this.spawnProjectile({
             kind: 'sword',
             sourceSpiritId: sp.defId,
+            sourceSpiritUid: sp.uid,
             x,
             y,
             vx: Math.cos(a) * speed,
@@ -1015,6 +1016,7 @@ export class AuraArrayEngine {
           this.spawnProjectile({
             kind: 'spark',
             sourceSpiritId: sp.defId,
+            sourceSpiritUid: sp.uid,
             x,
             y,
             vx: Math.cos(a) * speed,
@@ -1048,6 +1050,7 @@ export class AuraArrayEngine {
           this.spawnProjectile({
             kind: 'meteor',
             sourceSpiritId: sp.defId,
+            sourceSpiritUid: sp.uid,
             x,
             y,
             vx: Math.cos(launchAngle) * speed,
@@ -1079,6 +1082,7 @@ export class AuraArrayEngine {
           this.spawnProjectile({
             kind: 'crescent',
             sourceSpiritId: sp.defId,
+            sourceSpiritUid: sp.uid,
             x,
             y,
             vx: Math.cos(a) * speed,
@@ -1237,6 +1241,7 @@ export class AuraArrayEngine {
           this.spawnProjectile({
             kind: 'feather',
             sourceSpiritId: sp.defId,
+            sourceSpiritUid: sp.uid,
             x,
             y,
             vx: Math.cos(a) * speed,
@@ -1311,6 +1316,7 @@ export class AuraArrayEngine {
           this.spawnProjectile({
             kind: 'orb',
             sourceSpiritId: sp.defId,
+            sourceSpiritUid: sp.uid,
             x,
             y,
             vx: Math.cos(a) * speed,
@@ -1566,11 +1572,16 @@ export class AuraArrayEngine {
     }
 
     this.spawnBurstParticles(outerPos.x, outerPos.y, PALETTE.gold, 14);
-    if (s.callouts.length < 6) {
+    const hasRecentAlignCallout = s.callouts.some((c) => c.text.includes('三环交汇'));
+    if (!hasRecentAlignCallout && s.callouts.length < 6) {
+      const calloutR = WORLD_RADIUS * 0.6;
+      const sideOffset = angle < 0 ? 48 : -48;
+      const tx = -Math.sin(angle) * sideOffset;
+      const ty = Math.cos(angle) * sideOffset;
       s.callouts.push({
-        x: outerPos.x * 0.62,
-        y: outerPos.y * 0.62,
-        vy: -24,
+        x: Math.cos(angle) * calloutR + tx,
+        y: Math.sin(angle) * calloutR + ty,
+        vy: -20,
         text: '三环交汇 · 流星齐射',
         color: PALETTE.gold,
         life: 1.15,
@@ -1653,11 +1664,12 @@ export class AuraArrayEngine {
         const dist = Math.hypot(e.x - p.x, e.y - p.y);
         if (dist <= e.radius + p.radius) {
           p.hitIds.add(e.id);
+          const srcSpirit = this.findSpiritByUid(p.sourceSpiritUid);
           if (p.aoeRadius > 0) {
             for (const other of s.enemies) {
               if (other.hp <= 0) continue;
               if (Math.hypot(other.x - p.x, other.y - p.y) <= p.aoeRadius + other.radius) {
-                this.damageEnemy(other, p.damage);
+                this.damageEnemy(other, p.damage, srcSpirit);
               }
             }
             this.spawnBurstParticles(p.x, p.y, p.color, 9);
@@ -1672,7 +1684,7 @@ export class AuraArrayEngine {
               style: 'yang',
             });
           } else {
-            this.damageEnemy(e, p.damage);
+            this.damageEnemy(e, p.damage, srcSpirit);
             this.spawnBurstParticles(p.x, p.y, p.color, 4);
           }
 
@@ -1826,6 +1838,16 @@ export class AuraArrayEngine {
         this.bumpUi();
       }
     }
+  }
+
+  private findSpiritByUid(uid?: string): SpiritInstance | undefined {
+    if (!uid) return undefined;
+    for (const ring of this.state.rings) {
+      for (const sp of ring.slots) {
+        if (sp && sp.uid === uid) return sp;
+      }
+    }
+    return undefined;
   }
 
   private damageEnemy(e: EnemyEntity, rawDamage: number, source?: SpiritInstance): void {
