@@ -1,7 +1,6 @@
-export type RingIndex = 0 | 1 | 2;
-export type RingDirection = 1 | -1;
-
 export type SpiritCategory = 'attack' | 'control' | 'support';
+
+export type SpiritTier = 1 | 2 | 3;
 
 export type SpiritId =
   | 'celadon_sword'
@@ -17,11 +16,27 @@ export type SpiritId =
   | 'lotus_plate'
   | 'tri_instrument';
 
-export type SpiritTier = 1 | 2 | 3;
+export type RingIndex = 0 | 1 | 2;
+export type RingDirection = 1 | -1;
 
-export type SynergyKind = 'opposition' | 'triad' | 'taiji' | 'alignment';
+export type GameMode = 'play' | 'gallery';
+export type GamePhase = 'prep' | 'combat' | 'draft' | 'victory' | 'defeat';
 
 export type EnemyKind = 'wisp' | 'spear' | 'ward' | 'boss';
+
+export type SynergyKind =
+  | 'opposition'
+  | 'triad'
+  | 'quadrant'
+  | 'hexagram'
+  | 'bagua'
+  | 'alignment'
+  | 'taiji'
+  | 'sword_array'
+  | 'frost_thunder'
+  | 'flame_guard';
+
+export type TutorialStep = 0 | 1 | 2 | 3 | 4;
 
 export type PassiveId =
   | 'haste_all'
@@ -32,26 +47,6 @@ export type PassiveId =
   | 'taiji_flux'
   | 'frost_bite'
   | 'crit_resonance';
-
-export type GameMode = 'play' | 'gallery';
-
-export type GamePhase = 'prep' | 'combat' | 'draft' | 'victory' | 'defeat';
-
-export interface RingConfig {
-  index: RingIndex;
-  name: string;
-  slotCount: number;
-  radiusRatio: number;
-  baseSpeed: number; // radians per second
-  defaultDir: RingDirection;
-}
-
-export interface RingState {
-  index: RingIndex;
-  angle: number;
-  dir: RingDirection;
-  slots: Array<SpiritInstance | null>;
-}
 
 export interface SpiritVisualSpec {
   primary: string;
@@ -66,9 +61,9 @@ export interface SpiritDef {
   title: string;
   category: SpiritCategory;
   cost: number;
-  cooldown: number; // base seconds at tier 1
+  cooldown: number;
   basePower: number;
-  range: number; // normalized world units (arena radius ~ 380)
+  range: number;
   description: string;
   tierNote: string;
   visual: SpiritVisualSpec;
@@ -83,6 +78,22 @@ export interface SpiritInstance {
   castFlash: number;
   phaseOffset: number;
   totalDamage: number;
+}
+
+export interface RingConfig {
+  index: RingIndex;
+  name: string;
+  slotCount: number;
+  radiusRatio: number;
+  baseSpeed: number;
+  defaultDir: RingDirection;
+}
+
+export interface RingState {
+  index: RingIndex;
+  angle: number;
+  dir: RingDirection;
+  slots: Array<SpiritInstance | null>;
 }
 
 export type SlotRef =
@@ -117,6 +128,14 @@ export interface TriadFormation {
   power: number;
 }
 
+export interface QuadrantFormation {
+  ring: RingIndex;
+  slots: [number, number, number, number];
+  points: Array<{ x: number; y: number }>;
+  color: string;
+  power: number;
+}
+
 export interface AlignmentPreview {
   angle: number;
   innerSlot: number;
@@ -131,9 +150,25 @@ export interface AlignmentRay {
   power: number;
 }
 
+export interface PlacementHint {
+  ring: RingIndex;
+  slot: number;
+  label: string;
+  color: string;
+  priority: number;
+  synergyKind: SynergyKind;
+}
+
 export interface ActiveSynergySnapshot {
   oppositions: OppositionLink[];
   triads: TriadFormation[];
+  quadrants: QuadrantFormation[];
+  hexagramActive: boolean;
+  hexagramPower: number;
+  hexagramPoints: Array<{ x: number; y: number }>;
+  baguaActive: boolean;
+  baguaHasteBonus: number;
+  baguaDmgBonus: number;
   taijiActive: boolean;
   taijiPhase: 'yin' | 'yang';
   taijiTimer: number;
@@ -141,7 +176,23 @@ export interface ActiveSynergySnapshot {
   alignmentCount: number;
   alignmentPreviews: AlignmentPreview[];
   alignmentRays: AlignmentRay[];
+  swordArrayActive: boolean;
+  swordArrayCount: number;
+  swordArrayPower: number;
+  frostThunderActive: boolean;
+  frostThunderPower: number;
+  flameGuardActive: boolean;
+  flameGuardPower: number;
   triAmpMultiplier: number;
+  // Counts for UI progress badges
+  attackCount: number;
+  swordCount: number;
+  hasFrost: boolean;
+  hasThunder: boolean;
+  hasFire: boolean;
+  hasGuard: boolean;
+  hasYin: boolean;
+  hasYang: boolean;
 }
 
 export interface EnemyDef {
@@ -208,7 +259,8 @@ export type ProjectileKind =
   | 'crescent'
   | 'feather'
   | 'orb'
-  | 'alignment_meteor';
+  | 'alignment_meteor'
+  | 'star_sword';
 
 export interface ProjectileEntity {
   id: string;
@@ -231,9 +283,9 @@ export interface ProjectileEntity {
   targetId: string | null;
   turnRate: number;
   aoeRadius: number;
-  trail: Array<{ x: number; y: number }>;
   angle: number;
   spin: number;
+  trail: Array<{ x: number; y: number }>;
 }
 
 export interface LightningBolt {
@@ -252,11 +304,20 @@ export interface RippleEffect {
   color: string;
   life: number;
   maxLife: number;
-  style: 'frost' | 'yin' | 'yang' | 'lotus' | 'triad' | 'boss' | 'merge';
+  style:
+    | 'frost'
+    | 'yin'
+    | 'yang'
+    | 'lotus'
+    | 'triad'
+    | 'quadrant'
+    | 'merge'
+    | 'boss'
+    | 'shatter';
   sides?: number;
 }
 
-export interface ShieldArcEffect {
+export interface ShieldArc {
   ring: RingIndex;
   slot: number;
   angle: number;
@@ -266,9 +327,30 @@ export interface ShieldArcEffect {
   color: string;
   tier: SpiritTier;
   pulse: number;
+  flaming?: boolean;
 }
 
-export interface ParticleEntity {
+export interface InkSplatter {
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  rotation: number;
+  lobes: Array<{ angle: number; dist: number; r: number }>;
+}
+
+export interface PhantomSword {
+  angle: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  power: number;
+  launched: boolean;
+}
+
+export interface Particle {
   x: number;
   y: number;
   vx: number;
@@ -277,7 +359,7 @@ export interface ParticleEntity {
   color: string;
   life: number;
   maxLife: number;
-  shape: 'dot' | 'diamond' | 'petal' | 'ring';
+  shape: 'dot' | 'diamond' | 'stroke';
   angle: number;
   spin: number;
 }
@@ -293,19 +375,19 @@ export interface FloatingCallout {
   size: number;
 }
 
+export interface ShopOffer {
+  id: string;
+  defId: SpiritId;
+  cost: number;
+  purchased: boolean;
+}
+
 export interface PassiveDef {
   id: PassiveId;
   name: string;
   description: string;
   accent: string;
   maxStacks: number;
-}
-
-export interface ShopOffer {
-  id: string;
-  defId: SpiritId;
-  cost: number;
-  purchased: boolean;
 }
 
 export type DraftOption =
@@ -321,9 +403,8 @@ export type DraftOption =
     }
   | {
       id: string;
-      kind: 'essence';
-      amount: number;
-      healAmount: number;
+      kind: 'passive';
+      passiveId: PassiveId;
       title: string;
       subtitle: string;
       description: string;
@@ -331,8 +412,9 @@ export type DraftOption =
     }
   | {
       id: string;
-      kind: 'passive';
-      passiveId: PassiveId;
+      kind: 'essence';
+      amount: number;
+      healAmount: number;
       title: string;
       subtitle: string;
       description: string;
@@ -371,6 +453,7 @@ export interface GameState {
   autoMerge: boolean;
   galleryTargets: boolean;
   activeGalleryId: string;
+  tutorialStep: TutorialStep;
 
   coreHp: number;
   coreMaxHp: number;
@@ -399,13 +482,14 @@ export interface GameState {
   projectiles: ProjectileEntity[];
   bolts: LightningBolt[];
   ripples: RippleEffect[];
-  shieldArcs: ShieldArcEffect[];
-  particles: ParticleEntity[];
+  shieldArcs: ShieldArc[];
+  inkSplatters: InkSplatter[];
+  phantomSwords: PhantomSword[];
+  particles: Particle[];
   callouts: FloatingCallout[];
 
   synergy: ActiveSynergySnapshot;
 
-  // Wave spawn queue tracking
   pendingSpawns: Array<{
     time: number;
     kind: EnemyKind;
@@ -416,12 +500,14 @@ export interface GameState {
   waveSpawnedEnemies: number;
   waveDefeatedEnemies: number;
 
-  // Cooldown maps for runtime synergy triggers
   alignmentCooldowns: Map<string, number>;
   triadPulseTimer: number;
+  quadrantPulseTimer: number;
+  hexagramPulseTimer: number;
+  swordArrayTimer: number;
+  flameGuardHealTimer: number;
   oppositionTickTimer: number;
   gallerySpawnTimer: number;
 
-  // UI invalidation revision
   uiVersion: number;
 }

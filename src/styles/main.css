@@ -245,12 +245,19 @@ body {
 
 .side-left {
   left: 14px;
-  width: 214px;
+  width: 222px;
 }
 
 .side-right {
   right: 14px;
-  width: 236px;
+  width: 248px;
+}
+
+.synergy-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 0 1 auto;
 }
 
 .paper-card {
@@ -327,11 +334,23 @@ body {
   background: rgba(197, 144, 50, 0.16);
 }
 
-/* Synergies */
+/* Synergies (10-Synergy compact glowing list) */
 .synergy-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
+  overflow-y: auto;
+  max-height: 410px;
+  padding-right: 2px;
+}
+
+.synergy-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.synergy-list::-webkit-scrollbar-thumb {
+  background: rgba(39, 37, 35, 0.18);
+  border-radius: 999px;
 }
 
 .synergy-item {
@@ -339,31 +358,126 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 6px 8px;
-  border-radius: 7px;
-  border: 1px solid rgba(39, 37, 35, 0.11);
-  background: rgba(245, 239, 228, 0.55);
-  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(39, 37, 35, 0.1);
+  background: rgba(245, 239, 228, 0.52);
+  font-size: 11.5px;
   color: var(--ink-soft);
-  transition: all 0.18s ease;
+  transition: border-color 0.16s ease, background 0.16s ease;
 }
 
 .synergy-item.is-active {
-  background: #fffdf8;
+  background: linear-gradient(90deg, rgba(255, 253, 248, 0.98), rgba(251, 247, 239, 0.94));
   color: var(--ink);
   border-color: var(--syn-color, var(--gold));
-  box-shadow: inset 3px 0 0 var(--syn-color, var(--gold));
+  box-shadow: inset 3px 0 0 var(--syn-color, var(--gold)), 0 1px 6px rgba(197, 144, 50, 0.12);
 }
 
 .synergy-name {
   font-weight: 700;
   font-family: var(--font-serif);
+  white-space: nowrap;
 }
 
 .synergy-meta {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--syn-color, var(--ink-soft));
+  white-space: nowrap;
+}
+
+/* Guided Tutorial Card & Spotlights */
+.tutorial-card {
+  border: 1.5px solid rgba(197, 144, 50, 0.72);
+  background: linear-gradient(160deg, rgba(255, 252, 244, 0.96), rgba(248, 241, 226, 0.94));
+  box-shadow: 0 6px 22px rgba(197, 144, 50, 0.18);
+}
+
+.tutorial-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px dashed rgba(197, 144, 50, 0.45);
+}
+
+.tutorial-title {
+  font-family: var(--font-serif);
+  font-size: 13px;
+  font-weight: 700;
+  color: #8c5a10;
+}
+
+.tutorial-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tutorial-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(39, 37, 35, 0.18);
+}
+
+.tutorial-dot.is-done {
+  background: var(--celadon);
+}
+
+.tutorial-dot.is-current {
+  width: 14px;
+  border-radius: 999px;
+  background: var(--cinnabar);
+}
+
+.tutorial-body {
+  margin: 0 0 9px 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.tutorial-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.tutorial-spotlight {
+  border-color: var(--gold) !important;
+  box-shadow: 0 0 0 2px rgba(197, 144, 50, 0.35), 0 0 14px rgba(201, 74, 56, 0.28) !important;
+  animation: tutorial-pulse 1.35s ease-in-out infinite;
+}
+
+.tutorial-spotlight-cta {
+  box-shadow: 0 0 0 3px rgba(197, 144, 50, 0.5), 0 6px 20px rgba(201, 74, 56, 0.48) !important;
+  animation: tutorial-pulse-cta 1.35s ease-in-out infinite;
+}
+
+@keyframes tutorial-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(197, 144, 50, 0.35), 0 0 10px rgba(201, 74, 56, 0.22);
+    transform: translateY(0);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(197, 144, 50, 0.55), 0 0 18px rgba(201, 74, 56, 0.38);
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes tutorial-pulse-cta {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(197, 144, 50, 0.45), 0 4px 14px rgba(201, 74, 56, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(197, 144, 50, 0.72), 0 6px 22px rgba(201, 74, 56, 0.55);
+  }
 }
 
 .passive-list {

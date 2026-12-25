@@ -49,6 +49,7 @@ export class HudController {
   private readonly elBtnPause = document.getElementById('btn-pause') as HTMLButtonElement;
   private readonly elBtnMute = document.getElementById('btn-mute') as HTMLButtonElement;
   private readonly elBtnExport = document.getElementById('btn-export') as HTMLButtonElement;
+  private readonly elBtnTutorial = document.getElementById('btn-tutorial') as HTMLButtonElement;
   private readonly elBtnHelp = document.getElementById('btn-help') as HTMLButtonElement;
   private readonly elBtnRestart = document.getElementById('btn-restart') as HTMLButtonElement;
 
@@ -57,6 +58,7 @@ export class HudController {
   private readonly elSynergyAmpHint = document.getElementById('synergy-amp-hint')!;
   private readonly elPassivesCard = document.getElementById('passives-card')!;
   private readonly elPassiveTags = document.getElementById('passive-tags')!;
+  private readonly elTutorialCard = document.getElementById('tutorial-card')!;
   private readonly elInspectorCard = document.getElementById('inspector-card')!;
 
   private readonly elPlayDock = document.getElementById('play-dock')!;
@@ -114,6 +116,12 @@ export class HudController {
     this.elBtnGalleryExport.addEventListener('click', () => {
       this.engine.audio.playClick();
       exportFormationPoster(this.engine.state);
+    });
+    this.elBtnTutorial.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.helpOpen = false;
+      this.engine.restartTutorial();
+      this.sync();
     });
     this.elBtnHelp.addEventListener('click', () => {
       this.engine.audio.playClick();
@@ -198,6 +206,7 @@ export class HudController {
       this.syncRingDirControls();
       this.syncSynergyBadges();
       this.syncPassives();
+      this.syncTutorial();
       this.syncInspector();
       this.syncBench();
       this.syncShopAndMerge();
@@ -316,6 +325,9 @@ export class HudController {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'ring-dir-btn';
+      if (s.mode === 'play' && s.tutorialStep === 3 && rIdx === 0) {
+        btn.classList.add('tutorial-spotlight');
+      }
       btn.title = `点击切换${cfg.name}旋转方向`;
 
       const left = document.createElement('span');
@@ -335,47 +347,176 @@ export class HudController {
   }
 
   private syncSynergyBadges(): void {
-    const syn = this.engine.state.synergy;
+    const s = this.engine.state;
+    const syn = s.synergy;
     const ampPct = Math.round(syn.triAmpMultiplier * 100);
-    this.elSynergyAmpHint.textContent = ampPct > 100 ? `三仪增幅 ${ampPct}%` : '基础 100%';
+    const innerCount = s.rings[0].slots.filter((x) => x !== null).length;
+    const midCount = s.rings[1].slots.filter((x) => x !== null).length;
+    const outerCount = s.rings[2].slots.filter((x) => x !== null).length;
 
-    this.elSynergyBadges.innerHTML = '';
-    for (const kind of SYNERGY_ORDER) {
+    const entries = SYNERGY_ORDER.map((kind, orderIdx) => {
       const def = SYNERGY_DEFS[kind];
       let active = false;
       let status = def.shortRule;
 
-      if (kind === 'opposition') {
-        active = syn.oppositions.length > 0;
-        status = active ? `已激活 ×${syn.oppositions.length}` : '0 对';
-      } else if (kind === 'triad') {
-        active = syn.triads.length > 0;
-        status = active ? `已激活 ×${syn.triads.length}` : '中环 3 位';
-      } else if (kind === 'taiji') {
-        active = syn.taijiActive;
-        status = active ? (syn.taijiPhase === 'yin' ? '太阴流转' : '太阳震荡') : '阴+阳双核';
-      } else if (kind === 'alignment') {
-        active = syn.alignmentCount > 0;
-        status = active ? `可交汇 ${syn.alignmentCount} 重` : '需三环各1位';
+      switch (kind) {
+        case 'opposition':
+          active = syn.oppositions.length > 0;
+          status = active ? `已激活 ×${syn.oppositions.length}` : '0 对';
+          break;
+        case 'triad':
+          active = syn.triads.length > 0;
+          status = active ? `已激活 ×${syn.triads.length}` : `中环隔位`;
+          break;
+        case 'quadrant':
+          active = syn.quadrants.length > 0;
+          status = active ? `已激活 ×${syn.quadrants.length}` : `内${innerCount}/4`;
+          break;
+        case 'hexagram':
+          active = syn.hexagramActive;
+          status = active ? '六芒齐射' : `中环 ${midCount}/6`;
+          break;
+        case 'bagua':
+          active = syn.baguaActive;
+          status = active ? '速+30% 伤+28%' : `外环 ${outerCount}/8`;
+          break;
+        case 'alignment':
+          active = syn.alignmentCount > 0;
+          status = active ? `可交汇 ${syn.alignmentCount} 重` : '需三环各1';
+          break;
+        case 'taiji':
+          active = syn.taijiActive;
+          status = active ? (syn.taijiPhase === 'yin' ? '太阴流转' : '太阳震荡') : '阴+阳双核';
+          break;
+        case 'sword_array':
+          active = syn.swordArrayActive;
+          status = active ? `${syn.swordArrayCount} 剑齐发` : `攻伐 ${syn.attackCount}/3`;
+          break;
+        case 'frost_thunder':
+          active = syn.frostThunderActive;
+          status = active ? '碎霜链雷' : '玄冰+紫霄';
+          break;
+        case 'flame_guard':
+          active = syn.flameGuardActive;
+          status = active ? '烈焰回灵' : '火系+护体';
+          break;
       }
 
+      return { kind, def, active, status, orderIdx };
+    });
+
+    // Sort active synergies glowing to the top while preserving logical order within each group
+    entries.sort((a, b) => {
+      if (a.active !== b.active) return a.active ? -1 : 1;
+      return a.orderIdx - b.orderIdx;
+    });
+
+    const activeCount = entries.filter((e) => e.active).length;
+    this.elSynergyAmpHint.textContent =
+      ampPct > 100 ? `激活 ${activeCount}/10 · 增幅 ${ampPct}%` : `已激活 ${activeCount} / 10`;
+
+    this.elSynergyBadges.innerHTML = '';
+    for (const item of entries) {
       const row = document.createElement('div');
-      row.className = `synergy-item${active ? ' is-active' : ''}`;
-      row.style.setProperty('--syn-color', def.color);
-      row.title = `${def.name}（${def.shortRule}）：${def.description}`;
+      row.className = `synergy-item${item.active ? ' is-active' : ''}`;
+      row.style.setProperty('--syn-color', item.def.color);
+      row.title = `${item.def.name}（${item.def.shortRule}）：${item.def.description}`;
 
       const name = document.createElement('span');
       name.className = 'synergy-name';
-      name.textContent = def.name;
+      name.textContent = item.def.name;
 
       const meta = document.createElement('span');
       meta.className = 'synergy-meta';
-      meta.dataset.synergyMeta = kind;
-      meta.textContent = status;
+      meta.dataset.synergyMeta = item.kind;
+      meta.textContent = item.status;
 
       row.append(name, meta);
       this.elSynergyBadges.appendChild(row);
     }
+  }
+
+  private syncTutorial(): void {
+    const s = this.engine.state;
+    const step = s.mode === 'play' && s.phase === 'prep' ? s.tutorialStep : 0;
+
+    this.elBtnStartWave.classList.toggle('tutorial-spotlight-cta', step === 4);
+
+    if (step === 0) {
+      this.elTutorialCard.classList.add('is-hidden');
+      this.elTutorialCard.innerHTML = '';
+      return;
+    }
+
+    const stepCopy: Record<1 | 2 | 3 | 4, { title: string; body: string }> = {
+      1: {
+        title: '① 落子成阵 · 激活共鸣',
+        body: '守护中央阵眼！先点底部发光器灵，再点轨道上的金色亮圈落子，立刻连出【对角连携】光线。',
+      },
+      2: {
+        title: '② 招募器灵 · 三合一升阶',
+        body: '用灵石招募更多器灵，3 枚同名器灵可【三合一升阶】，阵纹光效与威力都会大幅进化。',
+      },
+      3: {
+        title: '③ 调转三环 · 寻三环交汇',
+        body: '调顺/逆时针能让内、中、外三环器灵对准同一直线，触发【三环交汇】鎏金流星齐射。',
+      },
+      4: {
+        title: '④ 开启演阵 · 自动退敌',
+        body: '大阵已成！点击右下角【开启演阵】，观赏你的几何法阵自动退敌。',
+      },
+    };
+
+    const info = stepCopy[step];
+    this.elTutorialCard.classList.remove('is-hidden');
+    this.elTutorialCard.innerHTML = '';
+
+    const head = document.createElement('div');
+    head.className = 'tutorial-head';
+
+    const title = document.createElement('span');
+    title.className = 'tutorial-title';
+    title.textContent = info.title;
+
+    const dots = document.createElement('span');
+    dots.className = 'tutorial-dots';
+    for (let i = 1; i <= 4; i++) {
+      const dot = document.createElement('i');
+      dot.className = `tutorial-dot${i === step ? ' is-current' : i < step ? ' is-done' : ''}`;
+      dots.appendChild(dot);
+    }
+    head.append(title, dots);
+
+    const body = document.createElement('p');
+    body.className = 'tutorial-body';
+    body.textContent = info.body;
+
+    const actions = document.createElement('div');
+    actions.className = 'tutorial-actions';
+
+    const skipBtn = document.createElement('button');
+    skipBtn.type = 'button';
+    skipBtn.className = 'mini-btn';
+    skipBtn.textContent = '跳过引导';
+    skipBtn.addEventListener('click', () => {
+      this.engine.skipTutorial();
+      this.sync();
+    });
+    actions.appendChild(skipBtn);
+
+    if (step === 2 || step === 3) {
+      const nextBtn = document.createElement('button');
+      nextBtn.type = 'button';
+      nextBtn.className = 'mini-btn is-ready';
+      nextBtn.textContent = '下一步';
+      nextBtn.addEventListener('click', () => {
+        this.engine.advanceTutorialStep();
+        this.sync();
+      });
+      actions.appendChild(nextBtn);
+    }
+
+    this.elTutorialCard.append(head, body, actions);
   }
 
   private syncPassives(): void {
@@ -492,6 +633,9 @@ export class HudController {
       const isSelected = s.selectedSlot?.kind === 'bench' && s.selectedSlot.index === index;
       if (sp) slotEl.classList.add('has-spirit');
       if (isSelected) slotEl.classList.add('is-selected');
+      if (s.mode === 'play' && s.phase === 'prep' && s.tutorialStep === 1 && index === 0 && sp) {
+        slotEl.classList.add('tutorial-spotlight');
+      }
 
       if (sp) {
         const def = SPIRIT_MAP[sp.defId];
@@ -549,12 +693,18 @@ export class HudController {
     this.elBtnReroll.disabled = !canEdit || s.essence < rerollCost;
 
     this.elShopOffers.innerHTML = '';
+    let highlightedShop = false;
     for (const offer of s.shop) {
       const def = SPIRIT_MAP[offer.defId];
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'shop-card';
-      btn.disabled = !canEdit || offer.purchased || s.essence < offer.cost;
+      const affordable = canEdit && !offer.purchased && s.essence >= offer.cost;
+      btn.disabled = !affordable;
+      if (affordable && s.mode === 'play' && s.tutorialStep === 2 && !highlightedShop) {
+        btn.classList.add('tutorial-spotlight');
+        highlightedShop = true;
+      }
       btn.title = `${def.name}（${CATEGORY_LABELS[def.category].name}）：${def.description}`;
 
       const img = document.createElement('img');
@@ -754,22 +904,32 @@ export class HudController {
     grid.innerHTML = `
       <div class="help-box">
         <h4>布阵与操作</h4>
-        • 布阵期可<strong>拖拽</strong>或<strong>点选再点目标槽</strong>，在器灵囊与三环之间自由换位。<br/>
+        • 布阵期可<strong>拖拽</strong>或<strong>点选再点目标槽</strong>，空槽会自动亮起金色共鸣提示（如成对角、成三角、成四象）。<br/>
         • 随时点击左侧「三环转向」切换内/中/外环顺逆时针，精确微调交汇节奏。<br/>
         • 凑齐 3 枚同名同阶器灵可<strong>三合一升阶</strong>（一阶 → 二阶 → 三阶仙器），外观与威力跃升。<br/>
         • 快捷键：<code>Space</code> 开波/暂停，<code>1</code>/<code>2</code> 倍速，<code>M</code> 静音，<code>Esc</code> 取消选中。
       </div>
       <div class="help-box">
-        <h4>四大几何共鸣</h4>
-        • <strong>对角连携（180°）</strong>：同环相对双位织出光丝，切割穿行墨妖。<br/>
-        • <strong>三才三角（120°）</strong>：中环隔位三枚器灵结等边阵域，群伤并生护盾。<br/>
-        • <strong>阴阳合璧</strong>：太极阴核与阳核同场激活阵眼旋转太极，交替牵引震爆。<br/>
-        • <strong>三环交汇</strong>：内中外交于同径射线，绽放鎏金光束与流星涌泉齐射。
+        <h4>十重几何与元素共鸣</h4>
+        • <strong>对角连携</strong>（180°相对）：织出流光丝线切割穿行墨妖。<br/>
+        • <strong>三才三角</strong>（中环隔位3位）：等边阵域持续群伤+阵眼护盾。<br/>
+        • <strong>四象方阵</strong>（内环4/4或外环90°4位）：四方震波清场。<br/>
+        • <strong>六合星芒</strong>（中环6/6）· <strong>八卦周天</strong>（外环8/8）：星芒剑雨 / 全阵提速增伤。<br/>
+        • <strong>三环交汇</strong> · <strong>阴阳合璧</strong> · <strong>万剑归宗</strong> · <strong>冰雷交织</strong> · <strong>流火护天</strong>：多重几何与元素联动！
       </div>
     `;
 
     const row = document.createElement('div');
     row.className = 'modal-btn-row';
+    const replayBtn = document.createElement('button');
+    replayBtn.type = 'button';
+    replayBtn.className = 'icon-btn btn-accent-gold';
+    replayBtn.textContent = '重播新手引导';
+    replayBtn.addEventListener('click', () => {
+      this.helpOpen = false;
+      this.engine.restartTutorial();
+      this.sync();
+    });
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'primary-cta cta-compact';
@@ -778,7 +938,7 @@ export class HudController {
       this.helpOpen = false;
       this.syncModal();
     });
-    row.appendChild(closeBtn);
+    row.append(replayBtn, closeBtn);
 
     this.elModalContent.append(title, sub, grid, row);
   }

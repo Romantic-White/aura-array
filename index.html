@@ -18,7 +18,7 @@
           <div class="brand-group">
             <span class="brand-seal" aria-hidden="true">阵</span>
             <span class="brand-title">器灵布阵</span>
-            <span class="brand-version" id="app-version-badge">v0.1.1</span>
+            <span class="brand-version" id="app-version-badge">v0.2.0</span>
           </div>
           <div class="mode-switch" role="tablist" aria-label="玩法模式">
             <button type="button" class="mode-btn is-active" id="btn-mode-play">实战演阵</button>
@@ -52,7 +52,8 @@
           <button type="button" class="icon-btn" id="btn-pause" title="暂停或继续 (快捷键 Space)">暂停</button>
           <button type="button" class="icon-btn" id="btn-mute" title="开关音效 (快捷键 M)">清音</button>
           <button type="button" class="icon-btn btn-accent-gold" id="btn-export" title="导出当前阵图高清宣纸海报 PNG">导出海报</button>
-          <button type="button" class="icon-btn" id="btn-help" title="查看阵法与共鸣说明">要诀</button>
+          <button type="button" class="icon-btn" id="btn-tutorial" title="重播新手布阵引导">引导</button>
+          <button type="button" class="icon-btn" id="btn-help" title="查看阵法与十重共鸣说明">要诀</button>
           <button type="button" class="icon-btn" id="btn-restart" title="重新开始一局">重开</button>
         </div>
       </header>
@@ -71,9 +72,9 @@
             <div class="ring-dir-list" id="ring-dir-controls"></div>
           </section>
 
-          <section class="paper-card">
+          <section class="paper-card synergy-card">
             <div class="card-heading">
-              <span>几何共鸣</span>
+              <span>十重共鸣</span>
               <span class="card-hint" id="synergy-amp-hint">基础 100%</span>
             </div>
             <div class="synergy-list" id="synergy-badges"></div>
@@ -87,8 +88,9 @@
           </section>
         </aside>
 
-        <!-- Right Floating Panel: Spirit Inspector -->
+        <!-- Right Floating Panel: Guided Tutorial + Spirit Inspector -->
         <aside class="side-panel side-right">
+          <section class="paper-card tutorial-card is-hidden" id="tutorial-card"></section>
           <section class="paper-card inspector-card is-hidden" id="inspector-card"></section>
         </aside>
       </main>

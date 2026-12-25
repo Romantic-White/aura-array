@@ -42,10 +42,32 @@ import {
   isPointInTriangle,
 } from './synergy.ts';
 
+const TUTORIAL_STORAGE_KEY = 'aura_array_tutorial_done_v1';
+
 let uidSeq = 1;
 function nextUid(prefix: string): string {
   uidSeq += 1;
   return `${prefix}_${uidSeq}`;
+}
+
+function readTutorialDone(): boolean {
+  try {
+    return window.localStorage.getItem(TUTORIAL_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeTutorialDone(done: boolean): void {
+  try {
+    if (done) {
+      window.localStorage.setItem(TUTORIAL_STORAGE_KEY, '1');
+    } else {
+      window.localStorage.removeItem(TUTORIAL_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage failures in restricted contexts
+  }
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -77,6 +99,7 @@ export class AuraArrayEngine {
       autoMerge: false,
       galleryTargets: true,
       activeGalleryId: GALLERY_PRESETS[0].id,
+      tutorialStep: 0,
 
       coreHp: 120,
       coreMaxHp: 120,
@@ -110,12 +133,21 @@ export class AuraArrayEngine {
       bolts: [],
       ripples: [],
       shieldArcs: [],
+      inkSplatters: [],
+      phantomSwords: [],
       particles: [],
       callouts: [],
 
       synergy: {
         oppositions: [],
         triads: [],
+        quadrants: [],
+        hexagramActive: false,
+        hexagramPower: 0,
+        hexagramPoints: [],
+        baguaActive: false,
+        baguaHasteBonus: 0,
+        baguaDmgBonus: 0,
         taijiActive: false,
         taijiPhase: 'yin',
         taijiTimer: 2.2,
@@ -123,7 +155,22 @@ export class AuraArrayEngine {
         alignmentCount: 0,
         alignmentPreviews: [],
         alignmentRays: [],
+        swordArrayActive: false,
+        swordArrayCount: 0,
+        swordArrayPower: 0,
+        frostThunderActive: false,
+        frostThunderPower: 0,
+        flameGuardActive: false,
+        flameGuardPower: 0,
         triAmpMultiplier: 1,
+        attackCount: 0,
+        swordCount: 0,
+        hasFrost: false,
+        hasThunder: false,
+        hasFire: false,
+        hasGuard: false,
+        hasYin: false,
+        hasYang: false,
       },
 
       pendingSpawns: [],
@@ -133,6 +180,10 @@ export class AuraArrayEngine {
 
       alignmentCooldowns: new Map(),
       triadPulseTimer: 1.3,
+      quadrantPulseTimer: 1.6,
+      hexagramPulseTimer: 1.4,
+      swordArrayTimer: 1.8,
+      flameGuardHealTimer: 2.2,
       oppositionTickTimer: 0.16,
       gallerySpawnTimer: 0.6,
 
@@ -210,10 +261,37 @@ export class AuraArrayEngine {
     s.rings[2].slots[0] = this.createSpirit('frost_halo', 1);
     s.bench[0] = this.createSpirit('celadon_sword', 1);
 
+    s.tutorialStep = readTutorialDone() ? 0 : 1;
+
     this.refreshShopOffers(false);
     evaluateSynergies(s);
     this.syncShieldArcs();
     this.bumpUi();
+  }
+
+  skipTutorial(): void {
+    this.state.tutorialStep = 0;
+    writeTutorialDone(true);
+    this.audio.playClick();
+    this.bumpUi();
+  }
+
+  advanceTutorialStep(): void {
+    const s = this.state;
+    if (s.tutorialStep === 0) return;
+    if (s.tutorialStep < 4) {
+      s.tutorialStep = (s.tutorialStep + 1) as 1 | 2 | 3 | 4;
+    } else {
+      s.tutorialStep = 0;
+      writeTutorialDone(true);
+    }
+    this.audio.playClick();
+    this.bumpUi();
+  }
+
+  restartTutorial(): void {
+    writeTutorialDone(false);
+    this.setupNewRun();
   }
 
   private clearCombatEntities(): void {
@@ -222,6 +300,8 @@ export class AuraArrayEngine {
     s.projectiles = [];
     s.bolts = [];
     s.ripples = [];
+    s.inkSplatters = [];
+    s.phantomSwords = [];
     s.particles = [];
     s.callouts = [];
     s.pendingSpawns = [];
@@ -286,6 +366,9 @@ export class AuraArrayEngine {
     const ring = this.state.rings[ringIndex];
     ring.dir = (ring.dir === 1 ? -1 : 1) as RingDirection;
     this.audio.playSwap();
+    if (this.state.mode === 'play' && this.state.tutorialStep === 3) {
+      this.state.tutorialStep = 4;
+    }
     this.bumpUi();
   }
 
@@ -385,6 +468,25 @@ export class AuraArrayEngine {
     this.syncShieldArcs();
     if (this.state.autoMerge) {
       this.performAllMerges();
+    }
+    // Step 1 tutorial completion: placing a spirit onto a ring slot (ideally forming 对角连携)
+    if (this.state.tutorialStep === 1 && to.kind === 'ring') {
+      if (this.state.synergy.oppositions.length > 0) {
+        this.audio.playMerge(2);
+        const pos = getSlotPosition(this.state.rings[to.ring], to.slot);
+        this.spawnBurstParticles(pos.x, pos.y, PALETTE.gold, 16);
+        this.state.callouts.push({
+          x: 0,
+          y: -CORE_RADIUS - 32,
+          vy: -16,
+          text: '对角连携已成！',
+          color: PALETTE.cinnabar,
+          life: 1.45,
+          maxLife: 1.45,
+          size: 14,
+        });
+      }
+      this.state.tutorialStep = 2;
     }
     this.bumpUi();
     return true;
@@ -596,6 +698,9 @@ export class AuraArrayEngine {
     offer.purchased = true;
     this.addSpiritToBenchOrRing(offer.defId, 1);
     this.audio.playPlace(1);
+    if (s.tutorialStep === 2) {
+      s.tutorialStep = 3;
+    }
     this.bumpUi();
     return true;
   }
@@ -607,6 +712,10 @@ export class AuraArrayEngine {
 
     s.phase = 'combat';
     s.selectedSlot = null;
+    if (s.tutorialStep > 0) {
+      s.tutorialStep = 0;
+      writeTutorialDone(true);
+    }
     s.waveElapsed = 0;
     this.clearCombatEntities();
 
@@ -900,10 +1009,11 @@ export class AuraArrayEngine {
           angle: pos.angle,
           radius: r + 24,
           arcSpan: span,
-          damage: 22 * getTierPowerScale(sp.tier),
+          damage: 22 * getTierPowerScale(sp.tier) * (s.synergy.flameGuardActive ? 1.38 : 1),
           color: SPIRIT_MAP.aegis_seal.visual.primary,
           tier: sp.tier,
           pulse: sp.castFlash,
+          flaming: s.synergy.flameGuardActive,
         });
       });
     }
@@ -912,7 +1022,8 @@ export class AuraArrayEngine {
 
   private stepSpirits(dt: number): void {
     const s = this.state;
-    const dmgPassive = 1 + (s.passives.crit_resonance ?? 0) * 0.18;
+    const dmgPassive =
+      (1 + (s.passives.crit_resonance ?? 0) * 0.18) * (1 + s.synergy.baguaDmgBonus);
 
     for (const ring of s.rings) {
       ring.slots.forEach((sp, slotIdx) => {
@@ -1224,6 +1335,10 @@ export class AuraArrayEngine {
           });
           this.damageEnemy(currentTarget, dmg, sp);
           this.spawnBurstParticles(currentTarget.x, currentTarget.y, def.visual.secondary, 4);
+          // 冰雷交织: chilled demon struck by thunder triggers Shatter-Arc chain explosion!
+          if (s.synergy.frostThunderActive && currentTarget.slowTimer > 0) {
+            this.triggerFrostThunderShatter(currentTarget, s.synergy.frostThunderPower, sp);
+          }
           curX = currentTarget.x;
           curY = currentTarget.y;
           dmg *= 0.88;
@@ -1501,6 +1616,182 @@ export class AuraArrayEngine {
         }
       }
     }
+
+    // 5. 四象方阵 (Quadrant Sacred Square: 4-way cardinal shockwaves)
+    s.quadrantPulseTimer -= dt;
+    if (s.quadrantPulseTimer <= 0 && s.synergy.quadrants.length > 0) {
+      s.quadrantPulseTimer = 2.35;
+      for (const q of s.synergy.quadrants) {
+        const ringR = getRingRadius(q.ring);
+        s.ripples.push({
+          x: 0,
+          y: 0,
+          radius: ringR * 0.42,
+          maxRadius: ringR + 95,
+          color: q.color,
+          life: 0.72,
+          maxLife: 0.72,
+          style: 'quadrant',
+          sides: 4,
+        });
+        // Four cardinal shock bursts from each vertex
+        for (const pt of q.points) {
+          this.spawnBurstParticles(pt.x, pt.y, q.color, 6);
+          for (const e of s.enemies) {
+            if (e.hp <= 0) continue;
+            if (Math.hypot(e.x - pt.x, e.y - pt.y) <= 105 + e.radius) {
+              this.damageEnemy(e, q.power);
+            }
+          }
+        }
+      }
+    }
+
+    // 6. 六合星芒 (Hexagram Star: periodic 6-way star-sword barrage!)
+    s.hexagramPulseTimer -= dt;
+    if (
+      s.hexagramPulseTimer <= 0 &&
+      s.synergy.hexagramActive &&
+      (s.enemies.length > 0 || (s.mode === 'gallery' && !s.galleryTargets))
+    ) {
+      s.hexagramPulseTimer = 2.15;
+      const pts = s.synergy.hexagramPoints;
+      const speed = 345;
+      for (let i = 0; i < pts.length; i++) {
+        const pt = pts[i];
+        const a = Math.atan2(pt.y, pt.x);
+        const target = this.findNearestEnemy(pt.x, pt.y, 380);
+        const launchA = target ? Math.atan2(target.y - pt.y, target.x - pt.x) : a;
+        this.spawnProjectile({
+          kind: 'star_sword',
+          sourceSpiritId: 'synergy',
+          x: pt.x,
+          y: pt.y,
+          vx: Math.cos(launchA) * speed,
+          vy: Math.sin(launchA) * speed,
+          speed,
+          damage: s.synergy.hexagramPower * 0.9,
+          radius: 9,
+          color: PALETTE.gold,
+          secondaryColor: PALETTE.celadon,
+          life: 1.75,
+          pierce: 2,
+          targetId: target ? target.id : null,
+          turnRate: 4.5,
+          aoeRadius: 0,
+          angle: launchA,
+          spin: 0,
+        });
+        this.spawnBurstParticles(pt.x, pt.y, PALETTE.gold, 4);
+      }
+    }
+
+    // 7. 万剑归宗 (Phantom Celadon Sword Halo materializing around Core then launching!)
+    s.swordArrayTimer -= dt;
+    if (
+      s.swordArrayTimer <= 0 &&
+      s.synergy.swordArrayActive &&
+      (s.enemies.length > 0 || (s.mode === 'gallery' && !s.galleryTargets))
+    ) {
+      s.swordArrayTimer = 2.85;
+      const count = s.synergy.swordArrayCount;
+      for (let i = 0; i < count; i++) {
+        s.phantomSwords.push({
+          angle: (i / count) * TAU,
+          radius: CORE_RADIUS + 26 + (i % 2) * 8,
+          life: 0.78 + i * 0.06,
+          maxLife: 0.78 + i * 0.06,
+          power: s.synergy.swordArrayPower,
+          launched: false,
+        });
+      }
+    }
+
+    // Update orbiting phantom swords and launch into homing celadon sword projectiles
+    for (let i = s.phantomSwords.length - 1; i >= 0; i--) {
+      const ps = s.phantomSwords[i];
+      ps.angle = (ps.angle + dt * 3.4) % TAU;
+      ps.life -= dt;
+      if (ps.life <= 0) {
+        const sx = Math.cos(ps.angle) * ps.radius;
+        const sy = Math.sin(ps.angle) * ps.radius;
+        const target = this.findNearestEnemy(sx, sy, 460);
+        const launchA = target ? Math.atan2(target.y - sy, target.x - sx) : ps.angle;
+        const speed = 365;
+        this.spawnProjectile({
+          kind: 'sword',
+          sourceSpiritId: 'synergy',
+          x: sx,
+          y: sy,
+          vx: Math.cos(launchA) * speed,
+          vy: Math.sin(launchA) * speed,
+          speed,
+          damage: ps.power,
+          radius: 9,
+          color: PALETTE.jade,
+          secondaryColor: PALETTE.gold,
+          life: 1.65,
+          pierce: 2,
+          targetId: target ? target.id : null,
+          turnRate: 5.8,
+          aoeRadius: 0,
+          angle: launchA,
+          spin: 0,
+        });
+        s.phantomSwords.splice(i, 1);
+      }
+    }
+
+    // 8. 流火护天 (Periodic warm Core HP restoration + ember petals)
+    if (s.synergy.flameGuardActive) {
+      s.flameGuardHealTimer -= dt;
+      if (s.flameGuardHealTimer <= 0) {
+        s.flameGuardHealTimer = 2.6;
+        if (s.coreHp < s.coreMaxHp) {
+          s.coreHp = Math.min(s.coreMaxHp, s.coreHp + 2.5);
+          s.coreHealFlash = Math.max(s.coreHealFlash, 0.45);
+        }
+        this.spawnBurstParticles(0, 0, PALETTE.cinnabar, 5);
+      }
+    }
+  }
+
+  private triggerFrostThunderShatter(
+    origin: EnemyEntity,
+    power: number,
+    source?: SpiritInstance
+  ): void {
+    const s = this.state;
+    s.ripples.push({
+      x: origin.x,
+      y: origin.y,
+      radius: 10,
+      maxRadius: 92,
+      color: PALETTE.frost,
+      life: 0.48,
+      maxLife: 0.48,
+      style: 'shatter',
+      sides: 6,
+    });
+    this.spawnBurstParticles(origin.x, origin.y, '#7da9d1', 8);
+
+    let hits = 0;
+    for (const other of s.enemies) {
+      if (other.id === origin.id || other.hp <= 0) continue;
+      if (Math.hypot(other.x - origin.x, other.y - origin.y) <= 135) {
+        this.damageEnemy(other, power, source);
+        s.bolts.push({
+          points: this.buildJaggedPath(origin.x, origin.y, other.x, other.y, 4),
+          color: hits % 2 === 0 ? '#7da9d1' : PALETTE.violet,
+          life: 0.36,
+          maxLife: 0.36,
+          width: 2.3,
+        });
+        hits += 1;
+        if (hits >= 3) break;
+      }
+    }
+    this.damageEnemy(origin, power * 0.55, source);
   }
 
   private triggerAlignmentBurst(
@@ -1817,8 +2108,13 @@ export class AuraArrayEngine {
             const push = 115 * dt * (1 - e.knockbackResist * 0.6);
             e.x += (e.x / distToCore) * push;
             e.y += (e.y / distToCore) * push;
-            if (Math.random() < 0.25) {
-              this.spawnBurstParticles(e.x, e.y, arc.color, 2);
+            if (Math.random() < (arc.flaming ? 0.55 : 0.25)) {
+              this.spawnBurstParticles(
+                e.x,
+                e.y,
+                arc.flaming ? (Math.random() < 0.65 ? PALETTE.cinnabar : PALETTE.gold) : arc.color,
+                arc.flaming ? 3 : 2
+              );
             }
           }
         }
@@ -1865,7 +2161,38 @@ export class AuraArrayEngine {
 
   private onEnemyDefeated(e: EnemyEntity): void {
     const s = this.state;
-    this.spawnBurstParticles(e.x, e.y, e.kind === 'boss' ? PALETTE.cinnabar : PALETTE.ink, e.kind === 'boss' ? 28 : 8);
+    this.spawnBurstParticles(
+      e.x,
+      e.y,
+      e.kind === 'boss' ? PALETTE.cinnabar : PALETTE.ink,
+      e.kind === 'boss' ? 30 : 9
+    );
+
+    // Bloom an organic watercolor ink splatter onto the Xuan paper
+    if (s.inkSplatters.length > 42) {
+      s.inkSplatters.shift();
+    }
+    const baseR = e.kind === 'boss' ? 38 : e.kind === 'ward' ? 22 : 14;
+    const lobeCount = e.kind === 'boss' ? 8 : 5;
+    const lobes: Array<{ angle: number; dist: number; r: number }> = [];
+    for (let k = 0; k < lobeCount; k++) {
+      lobes.push({
+        angle: (k / lobeCount) * TAU + (Math.random() - 0.5) * 0.6,
+        dist: baseR * (0.45 + Math.random() * 0.85),
+        r: baseR * (0.22 + Math.random() * 0.34),
+      });
+    }
+    s.inkSplatters.push({
+      x: e.x,
+      y: e.y,
+      radius: baseR,
+      life: e.kind === 'boss' ? 7.0 : 4.8,
+      maxLife: e.kind === 'boss' ? 7.0 : 4.8,
+      color: e.kind === 'boss' ? '#6b271e' : PALETTE.ink,
+      rotation: Math.random() * TAU,
+      lobes,
+    });
+
     if (s.mode === 'gallery') return;
 
     s.totalKills += 1;
@@ -1971,6 +2298,12 @@ export class AuraArrayEngine {
       p.vx *= 0.94;
       p.vy *= 0.94;
       p.angle += p.spin * dt;
+    }
+    for (let i = s.inkSplatters.length - 1; i >= 0; i--) {
+      s.inkSplatters[i].life -= dt;
+      if (s.inkSplatters[i].life <= 0) {
+        s.inkSplatters.splice(i, 1);
+      }
     }
     for (let i = s.callouts.length - 1; i >= 0; i--) {
       const c = s.callouts[i];

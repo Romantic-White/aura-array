@@ -221,20 +221,56 @@ export function exportFormationPoster(state: GameState): void {
     ctx.stroke();
   }
 
-  // Tri-Formation sacred triangles
-  for (const tri of state.synergy.triads) {
+  // Quadrants (四象方阵)
+  for (const q of state.synergy.quadrants) {
     ctx.save();
-    ctx.fillStyle = 'rgba(60, 148, 135, 0.1)';
-    ctx.strokeStyle = tri.color;
+    ctx.fillStyle = 'rgba(212, 122, 46, 0.1)';
+    ctx.strokeStyle = q.color;
     ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.moveTo(tri.points[0].x, tri.points[0].y);
-    ctx.lineTo(tri.points[1].x, tri.points[1].y);
-    ctx.lineTo(tri.points[2].x, tri.points[2].y);
+    q.points.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.restore();
+  }
+
+  // Hexagram (六合星芒) or Tri-Formation sacred triangles
+  if (state.synergy.hexagramActive && state.synergy.hexagramPoints.length === 6) {
+    const pts = state.synergy.hexagramPoints;
+    const tris: Array<[number, number, number, string]> = [
+      [0, 2, 4, PALETTE.gold],
+      [1, 3, 5, PALETTE.celadon],
+    ];
+    for (const [a, b, c, col] of tris) {
+      ctx.save();
+      ctx.fillStyle = col === PALETTE.gold ? 'rgba(197, 144, 50, 0.1)' : 'rgba(60, 148, 135, 0.1)';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(pts[a].x, pts[a].y);
+      ctx.lineTo(pts[b].x, pts[b].y);
+      ctx.lineTo(pts[c].x, pts[c].y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else {
+    for (const tri of state.synergy.triads) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(60, 148, 135, 0.1)';
+      ctx.strokeStyle = tri.color;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(tri.points[0].x, tri.points[0].y);
+      ctx.lineTo(tri.points[1].x, tri.points[1].y);
+      ctx.lineTo(tri.points[2].x, tri.points[2].y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   // Opposition 180° tethers
@@ -349,29 +385,48 @@ export function exportFormationPoster(state: GameState): void {
 
   ctx.restore();
 
-  // 5. Bottom Metadata & Active Synergy Badges
+  // 5. Bottom Metadata & Active Synergy Badges (supports all 10 synergies)
+  const syn = state.synergy;
   const activeSynergies: Array<{ label: string; color: string }> = [];
-  if (state.synergy.oppositions.length > 0) {
+  if (syn.baguaActive) {
+    activeSynergies.push({ label: SYNERGY_DEFS.bagua.name, color: SYNERGY_DEFS.bagua.color });
+  }
+  if (syn.hexagramActive) {
+    activeSynergies.push({ label: SYNERGY_DEFS.hexagram.name, color: SYNERGY_DEFS.hexagram.color });
+  }
+  if (syn.quadrants.length > 0) {
     activeSynergies.push({
-      label: `${SYNERGY_DEFS.opposition.name} ×${state.synergy.oppositions.length}`,
+      label: `${SYNERGY_DEFS.quadrant.name} ×${syn.quadrants.length}`,
+      color: SYNERGY_DEFS.quadrant.color,
+    });
+  }
+  if (syn.oppositions.length > 0) {
+    activeSynergies.push({
+      label: `${SYNERGY_DEFS.opposition.name} ×${syn.oppositions.length}`,
       color: SYNERGY_DEFS.opposition.color,
     });
   }
-  if (state.synergy.triads.length > 0) {
+  if (syn.triads.length > 0) {
     activeSynergies.push({
-      label: `${SYNERGY_DEFS.triad.name} ×${state.synergy.triads.length}`,
+      label: `${SYNERGY_DEFS.triad.name} ×${syn.triads.length}`,
       color: SYNERGY_DEFS.triad.color,
     });
   }
-  if (state.synergy.taijiActive) {
-    activeSynergies.push({
-      label: SYNERGY_DEFS.taiji.name,
-      color: SYNERGY_DEFS.taiji.color,
-    });
+  if (syn.taijiActive) {
+    activeSynergies.push({ label: SYNERGY_DEFS.taiji.name, color: SYNERGY_DEFS.taiji.color });
   }
-  if (state.synergy.alignmentCount > 0) {
+  if (syn.swordArrayActive) {
+    activeSynergies.push({ label: SYNERGY_DEFS.sword_array.name, color: SYNERGY_DEFS.sword_array.color });
+  }
+  if (syn.frostThunderActive) {
+    activeSynergies.push({ label: SYNERGY_DEFS.frost_thunder.name, color: SYNERGY_DEFS.frost_thunder.color });
+  }
+  if (syn.flameGuardActive) {
+    activeSynergies.push({ label: SYNERGY_DEFS.flame_guard.name, color: SYNERGY_DEFS.flame_guard.color });
+  }
+  if (syn.alignmentCount > 0) {
     activeSynergies.push({
-      label: `${SYNERGY_DEFS.alignment.name} · ${state.synergy.alignmentCount}重`,
+      label: `${SYNERGY_DEFS.alignment.name} · ${syn.alignmentCount}重`,
       color: SYNERGY_DEFS.alignment.color,
     });
   }
@@ -409,29 +464,34 @@ export function exportFormationPoster(state: GameState): void {
   ctx.font = '500 23px "Noto Serif SC", "Songti SC", serif';
   ctx.fillText(dirText, 140, 1732);
 
-  // Render active synergy pill badges
+  // Render active synergy pill badges (wrapping cleanly across 2 rows if many are active)
   let badgeX = 140;
-  const badgeY = 1796;
-  ctx.font = '600 22px "Noto Serif SC", "Songti SC", serif';
+  let badgeY = 1790;
+  const maxBadgeRight = W - 310;
+  ctx.font = '600 20px "Noto Serif SC", "Songti SC", serif';
   if (activeSynergies.length === 0) {
     ctx.fillStyle = PALETTE.inkSoft;
     ctx.fillText('尚无几何共鸣', badgeX, badgeY);
   } else {
     for (const badge of activeSynergies) {
       const tw = ctx.measureText(badge.label).width;
-      const bw = tw + 34;
-      const bh = 42;
-      ctx.fillStyle = 'rgba(251, 247, 239, 0.9)';
+      const bw = tw + 28;
+      const bh = 36;
+      if (badgeX + bw > maxBadgeRight) {
+        badgeX = 140;
+        badgeY += 46;
+      }
+      ctx.fillStyle = 'rgba(251, 247, 239, 0.92)';
       ctx.strokeStyle = badge.color;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(badgeX, badgeY - 30, bw, bh, 21);
+      ctx.roundRect(badgeX, badgeY - 26, bw, bh, 18);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = badge.color;
-      ctx.fillText(badge.label, badgeX + 17, badgeY - 2);
-      badgeX += bw + 16;
+      ctx.fillText(badge.label, badgeX + 14, badgeY - 1);
+      badgeX += bw + 12;
     }
   }
 
@@ -439,7 +499,7 @@ export function exportFormationPoster(state: GameState): void {
   const today = new Date().toISOString().slice(0, 10);
   ctx.fillStyle = 'rgba(90, 83, 74, 0.72)';
   ctx.font = '400 20px "Georgia", serif';
-  ctx.fillText(`AURA ARRAY v${APP_VERSION}  ·  ${today}`, 140, 1878);
+  ctx.fillText(`AURA ARRAY v${APP_VERSION}  ·  ${today}`, 140, 1906);
 
   // Traditional Vermilion Seal Stamp (bottom right)
   drawTraditionalSeal(ctx, W - 210, 1765, 134, ['器', '灵', '阵', '图']);
