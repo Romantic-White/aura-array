@@ -5378,12 +5378,45 @@ body {
     font-size: 10px;
   }
 
-  /* Mobile Shop: Always crisp 2-column grid for 3~6 offers */
+  /* Mobile Shop: 2-col on wider tablets, clean full-width 1-col on narrow phones (<=520px) to prevent tag/price overlap */
   .shop-row,
   .shop-row.is-expanded {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
+  }
+
+  @media (max-width: 520px) {
+    .brand-seal {
+      display: none;
+    }
+
+    .top-bar {
+      padding: 0 5px;
+      gap: 3px;
+    }
+
+    .stat-hp-body {
+      min-width: 50px;
+    }
+
+    .stat-hp strong {
+      font-size: 13px;
+    }
+
+    .stat-essence strong {
+      font-size: 14.5px;
+    }
+
+    .top-action-btn {
+      padding: 0 7px;
+      font-size: 11.5px;
+    }
+
+    .shop-row,
+    .shop-row.is-expanded {
+      grid-template-columns: 1fr;
+    }
   }
 
   .shop-card {
