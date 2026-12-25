@@ -217,4 +217,24 @@ export class AudioSynth {
       this.pluck(ctx, PENTATONIC_HZ[n], i * 0.085, 1.05, 0.11, 1.35);
     });
   }
+
+  playThunderStrike(): void {
+    if (!this.throttle('thunder', 120)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.gong(ctx, 146.83, 0.72, 0.16);
+    this.pluck(ctx, PENTATONIC_HZ[11], 0, 0.28, 0.11, 1.5);
+    this.pluck(ctx, PENTATONIC_HZ[9], 0.045, 0.34, 0.1, 1.4);
+    this.pluck(ctx, PENTATONIC_HZ[7], 0.09, 0.42, 0.09, 1.2);
+  }
+
+  playMetaUpgrade(): void {
+    if (!this.throttle('metaUpgrade', 80)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const notes = [6, 8, 10, 11];
+    notes.forEach((n, i) => {
+      this.pluck(ctx, PENTATONIC_HZ[n], i * 0.055, 0.52, 0.1, 1.3);
+    });
+  }
 }

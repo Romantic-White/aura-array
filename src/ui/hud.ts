@@ -1,4 +1,5 @@
 import { GALLERY_PRESETS } from '../data/gallery.ts';
+import { META_UPGRADES, getMetaUpgradeCost } from '../data/metaUpgrades.ts';
 import {
   APP_VERSION,
   CATEGORY_LABELS,
@@ -13,6 +14,7 @@ import { PASSIVE_DEFS, getWaveDef } from '../data/waves.ts';
 import { exportFormationPoster } from '../render/posterExporter.ts';
 import { getSpiritIconDataUrl } from '../render/spiritGlyphs.ts';
 import { AuraArrayEngine } from '../sim/engine.ts';
+import { canAffordAnyMetaUpgrade, countTotalUpgradeLevels } from '../storage/meta.ts';
 import type { PassiveId, RingIndex, SlotRef, SpiritInstance } from '../types/game.ts';
 
 export interface HudCallbacks {
@@ -28,10 +30,18 @@ export class HudController {
   private lastUiVersion = -1;
   private lastLiveTickMs = 0;
   private helpOpen = false;
+  private metaOpen = false;
   private lastHpText = '';
   private lastCtaText = '';
+  private lastCtaSubText = '';
 
   // Static DOM references
+  private readonly elTopBar = document.getElementById('top-bar')!;
+  private readonly elSideLeft = document.getElementById('side-left')!;
+  private readonly elSideRight = document.getElementById('side-right')!;
+  private readonly elTitleHub = document.getElementById('title-hub')!;
+
+  private readonly elBtnHome = document.getElementById('btn-home') as HTMLButtonElement;
   private readonly elVersionBadge = document.getElementById('app-version-badge')!;
   private readonly elBtnModePlay = document.getElementById('btn-mode-play') as HTMLButtonElement;
   private readonly elBtnModeGallery = document.getElementById('btn-mode-gallery') as HTMLButtonElement;
@@ -88,6 +98,14 @@ export class HudController {
   }
 
   private bindStaticEvents(): void {
+    this.elBtnHome.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.helpOpen = false;
+      this.metaOpen = false;
+      this.engine.enterTitleHub(true);
+      this.sync();
+    });
+
     this.elBtnModePlay.addEventListener('click', () => {
       this.engine.setMode('play');
       this.sync();
@@ -120,17 +138,20 @@ export class HudController {
     this.elBtnTutorial.addEventListener('click', () => {
       this.engine.audio.playClick();
       this.helpOpen = false;
+      this.metaOpen = false;
       this.engine.restartTutorial();
       this.sync();
     });
     this.elBtnHelp.addEventListener('click', () => {
       this.engine.audio.playClick();
+      this.metaOpen = false;
       this.helpOpen = !this.helpOpen;
       this.syncModal();
     });
     this.elBtnRestart.addEventListener('click', () => {
       this.engine.audio.playClick();
       this.helpOpen = false;
+      this.metaOpen = false;
       this.engine.setupNewRun();
       this.sync();
     });
@@ -148,7 +169,11 @@ export class HudController {
       this.sync();
     });
     this.elBtnStartWave.addEventListener('click', () => {
-      this.engine.startWave();
+      if (this.engine.state.phase === 'prep') {
+        this.engine.startWave();
+      } else if (this.engine.state.phase === 'combat') {
+        this.engine.castThunderStrike();
+      }
       this.sync();
     });
     this.elBtnGalleryTargets.addEventListener('click', () => {
@@ -157,8 +182,9 @@ export class HudController {
     });
 
     this.elModalBackdrop.addEventListener('click', (ev) => {
-      if (ev.target === this.elModalBackdrop && this.helpOpen) {
+      if (ev.target === this.elModalBackdrop && (this.helpOpen || this.metaOpen)) {
         this.helpOpen = false;
+        this.metaOpen = false;
         this.syncModal();
       }
     });
@@ -202,6 +228,7 @@ export class HudController {
 
     if (force || s.uiVersion !== this.lastUiVersion) {
       this.lastUiVersion = s.uiVersion;
+      this.syncTitleHub();
       this.syncTopControls();
       this.syncRingDirControls();
       this.syncSynergyBadges();
@@ -217,10 +244,182 @@ export class HudController {
       return;
     }
 
-    if (now - this.lastLiveTickMs > 160) {
+    if (now - this.lastLiveTickMs > 120) {
       this.lastLiveTickMs = now;
       this.syncLiveReadouts();
     }
+  }
+
+  private syncTitleHub(): void {
+    const s = this.engine.state;
+    const isTitle = s.mode === 'title';
+
+    this.elTitleHub.classList.toggle('is-hidden', !isTitle);
+    this.elTopBar.classList.toggle('is-hidden', isTitle);
+    this.elSideLeft.classList.toggle('is-hidden', isTitle);
+    this.elSideRight.classList.toggle('is-hidden', isTitle);
+
+    if (!isTitle) {
+      return;
+    }
+
+    const meta = this.engine.meta;
+    const affordable = canAffordAnyMetaUpgrade(meta);
+    const hasActive = this.engine.hasActiveRun();
+    const activeWave = this.engine.getActiveRunWave();
+    const lvInfo = countTotalUpgradeLevels(meta);
+
+    this.elTitleHub.innerHTML = '';
+
+    const card = document.createElement('div');
+    card.className = 'title-hub-card';
+
+    // Top emblem + title + subtitle
+    const hero = document.createElement('div');
+    hero.className = 'title-hero';
+
+    const sealWrap = document.createElement('div');
+    sealWrap.className = 'title-seal-row';
+    sealWrap.innerHTML = `
+      <span class="title-seal">阵</span>
+      <span class="title-ver-pill">v${APP_VERSION}</span>
+    `;
+
+    const h1 = document.createElement('h1');
+    h1.className = 'title-main';
+    h1.textContent = '器灵布阵';
+
+    const en = document.createElement('div');
+    en.className = 'title-en';
+    en.textContent = 'AURA ARRAY';
+
+    const sub = document.createElement('p');
+    sub.className = 'title-tagline';
+    sub.textContent = '布几何仙阵，聚十重共鸣，破万墨妖潮';
+
+    hero.append(sealWrap, h1, en, sub);
+
+    // Persistent Meta Stats Strip
+    const statsStrip = document.createElement('div');
+    statsStrip.className = 'title-meta-strip';
+    statsStrip.innerHTML = `
+      <div class="title-meta-item is-gold">
+        <span class="title-meta-label">当前道韵</span>
+        <strong>${meta.daoEssence}</strong>
+      </div>
+      <div class="title-meta-item">
+        <span class="title-meta-label">最高波次</span>
+        <strong>${meta.highestWave > 0 ? `第 ${meta.highestWave} 波` : '尚未出阵'}</strong>
+      </div>
+      <div class="title-meta-item">
+        <span class="title-meta-label">历练 / 修行</span>
+        <strong>${meta.totalRuns} 局 · ${lvInfo.current}/${lvInfo.max}</strong>
+      </div>
+    `;
+
+    // Primary CTA row
+    const primaryRow = document.createElement('div');
+    primaryRow.className = 'title-primary-row';
+
+    const playBtn = document.createElement('button');
+    playBtn.type = 'button';
+    playBtn.id = 'btn-title-start';
+    playBtn.className = 'title-primary-cta';
+    playBtn.textContent = hasActive ? `继续当前演阵（第 ${activeWave} 波）` : '开始演阵';
+    playBtn.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.helpOpen = false;
+      this.metaOpen = false;
+      if (hasActive) {
+        this.engine.resumeActiveRun();
+      } else {
+        this.engine.setupNewRun();
+      }
+      this.sync();
+    });
+    primaryRow.appendChild(playBtn);
+
+    if (hasActive) {
+      const freshBtn = document.createElement('button');
+      freshBtn.type = 'button';
+      freshBtn.id = 'btn-title-new-run';
+      freshBtn.className = 'title-restart-cta';
+      freshBtn.textContent = '重新开局';
+      freshBtn.addEventListener('click', () => {
+        this.engine.audio.playClick();
+        this.helpOpen = false;
+        this.metaOpen = false;
+        this.engine.setupNewRun();
+        this.sync();
+      });
+      primaryRow.appendChild(freshBtn);
+    }
+
+    // Secondary Hub Buttons: 道韵修行 / 阵图图鉴 / 玩法要诀
+    const secondaryRow = document.createElement('div');
+    secondaryRow.className = 'title-secondary-row';
+
+    const metaBtn = document.createElement('button');
+    metaBtn.type = 'button';
+    metaBtn.id = 'btn-title-meta';
+    metaBtn.className = `title-hub-btn${affordable ? ' has-badge' : ''}`;
+    metaBtn.innerHTML = `
+      <span class="hub-btn-title">道韵修行${affordable ? '<em class="hub-alert-pill">可突破</em>' : ''}</span>
+      <span class="hub-btn-sub">永久强化灵脉与器灵</span>
+    `;
+    metaBtn.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.helpOpen = false;
+      this.metaOpen = true;
+      this.syncModal();
+    });
+
+    const galleryBtn = document.createElement('button');
+    galleryBtn.type = 'button';
+    galleryBtn.id = 'btn-title-gallery';
+    galleryBtn.className = 'title-hub-btn';
+    galleryBtn.innerHTML = `
+      <span class="hub-btn-title">阵图图鉴</span>
+      <span class="hub-btn-sub">赏玩六套高阶仙阵</span>
+    `;
+    galleryBtn.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.helpOpen = false;
+      this.metaOpen = false;
+      this.engine.setMode('gallery');
+      this.sync();
+    });
+
+    const helpBtn = document.createElement('button');
+    helpBtn.type = 'button';
+    helpBtn.id = 'btn-title-help';
+    helpBtn.className = 'title-hub-btn';
+    helpBtn.innerHTML = `
+      <span class="hub-btn-title">玩法要诀</span>
+      <span class="hub-btn-sub">共鸣与天雷说明</span>
+    `;
+    helpBtn.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.metaOpen = false;
+      this.helpOpen = true;
+      this.syncModal();
+    });
+
+    secondaryRow.append(metaBtn, galleryBtn, helpBtn);
+
+    // Subtle poetic progression motif
+    const loopStrip = document.createElement('div');
+    loopStrip.className = 'title-loop-strip';
+    loopStrip.innerHTML = `
+      <span><strong>排布三环</strong></span>
+      <i aria-hidden="true">→</i>
+      <span><strong>天雷破妖</strong></span>
+      <i aria-hidden="true">→</i>
+      <span><strong>道韵永存</strong></span>
+    `;
+
+    card.append(hero, statsStrip, primaryRow, secondaryRow, loopStrip);
+    this.elTitleHub.appendChild(card);
   }
 
   private syncLiveReadouts(): void {
@@ -235,22 +434,53 @@ export class HudController {
         this.elHpText.textContent = hpStr;
       }
 
-      const ctaText =
-        s.phase === 'prep'
-          ? '开启演阵'
-          : s.phase === 'combat'
-            ? `演阵中 ${s.waveDefeatedEnemies}/${s.waveTotalEnemies}`
-            : s.phase === 'draft'
-              ? '选取波次赏赐'
-              : s.phase === 'victory'
-                ? '破阵功成'
-                : '阵眼崩解';
+      let ctaText = '';
+      let ctaSub = '';
+      let ctaDisabled = false;
+      let isThunderReady = false;
+      let isThunderCharging = false;
+
+      if (s.phase === 'prep') {
+        ctaText = '开启演阵';
+        ctaDisabled = this.engine.countBoardSpirits() === 0;
+        ctaSub = ctaDisabled ? '请先从器灵囊放置器灵入阵' : '布阵期 · 调位、升阶或切换环向';
+      } else if (s.phase === 'combat') {
+        if (s.thunderCooldown <= 0.01 && !s.paused) {
+          ctaText = '⚡ 阵眼天雷（就绪）';
+          ctaSub = `点击阵面或按 Space 落雷 · ${s.waveDefeatedEnemies}/${s.waveTotalEnemies}`;
+          ctaDisabled = false;
+          isThunderReady = true;
+        } else {
+          ctaText = `⚡ 天雷蓄势 ${s.thunderCooldown.toFixed(1)}s`;
+          ctaSub = `演阵中 ${s.waveDefeatedEnemies}/${s.waveTotalEnemies} · 随时调三环转向`;
+          ctaDisabled = true;
+          isThunderCharging = true;
+        }
+      } else if (s.phase === 'draft') {
+        ctaText = '选取波次赏赐';
+        ctaSub = '从三张签文中择一强化大阵';
+        ctaDisabled = true;
+      } else if (s.phase === 'victory') {
+        ctaText = '破阵功成';
+        ctaSub = '已结算本局道韵';
+        ctaDisabled = true;
+      } else {
+        ctaText = '阵眼崩解';
+        ctaSub = '已结算本局道韵';
+        ctaDisabled = true;
+      }
 
       if (ctaText !== this.lastCtaText) {
         this.lastCtaText = ctaText;
         this.elBtnStartWave.textContent = ctaText;
       }
-      this.elBtnStartWave.disabled = s.phase !== 'prep' || this.engine.countBoardSpirits() === 0;
+      if (ctaSub !== this.lastCtaSubText) {
+        this.lastCtaSubText = ctaSub;
+        this.elCtaSub.textContent = ctaSub;
+      }
+      this.elBtnStartWave.disabled = ctaDisabled;
+      this.elBtnStartWave.classList.toggle('is-thunder-ready', isThunderReady);
+      this.elBtnStartWave.classList.toggle('is-thunder-charging', isThunderCharging);
     }
 
     // Lightweight in-place text update for live inspected spirit damage & Taiji phase
@@ -274,27 +504,25 @@ export class HudController {
 
   private syncTopControls(): void {
     const s = this.engine.state;
+    const isTitle = s.mode === 'title';
     const isPlay = s.mode === 'play';
+    const isGallery = s.mode === 'gallery';
 
     this.elBtnModePlay.classList.toggle('is-active', isPlay);
-    this.elBtnModeGallery.classList.toggle('is-active', !isPlay);
+    this.elBtnModeGallery.classList.toggle('is-active', isGallery);
 
     this.elTopStatusBar.classList.toggle('is-hidden', !isPlay);
-    this.elTopGalleryBanner.classList.toggle('is-hidden', isPlay);
+    this.elTopGalleryBanner.classList.toggle('is-hidden', !isGallery);
     this.elPlayDock.classList.toggle('is-hidden', !isPlay);
-    this.elGalleryDock.classList.toggle('is-hidden', isPlay);
+    this.elGalleryDock.classList.toggle('is-hidden', !isGallery);
+
+    if (isTitle) return;
 
     if (isPlay) {
       const waveDef = getWaveDef(s.wave);
       this.elWaveText.textContent = s.endless ? `无尽 ${s.wave}` : `${s.wave} / ${MAX_STANDARD_WAVE}`;
       this.elWaveTitle.textContent = waveDef.title;
       this.elEssenceText.textContent = `${s.essence}`;
-      this.elCtaSub.textContent =
-        s.phase === 'prep'
-          ? this.engine.countBoardSpirits() === 0
-            ? '请先从器灵囊放置器灵入阵'
-            : '布阵期 · 调位、升阶或切换环向'
-          : '演阵进行中 · 仍可实时切换三环转向';
     } else {
       const preset = GALLERY_PRESETS.find((p) => p.id === s.activeGalleryId) ?? GALLERY_PRESETS[0];
       this.elGalleryName.textContent = preset.name;
@@ -612,7 +840,7 @@ export class HudController {
     const s = this.engine.state;
     const canEdit = this.engine.canEditFormation();
     const mergeCandidates = this.engine.findMergeCandidates();
-    const rerollCost = Math.max(1, s.rerollCost - (s.passives.essence_flow ?? 0));
+    const rerollCost = this.engine.getRerollCost();
 
     this.elBtnMerge.textContent =
       mergeCandidates.length > 0 ? `三合一升阶 (${mergeCandidates.length})` : '三合一升阶';
@@ -631,17 +859,17 @@ export class HudController {
       const def = SPIRIT_MAP[offer.defId];
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'shop-card';
+      btn.className = `shop-card${offer.tier >= 2 && !offer.purchased ? ' is-tier2' : ''}`;
       const affordable = canEdit && !offer.purchased && s.essence >= offer.cost;
       btn.disabled = !affordable;
       if (affordable && s.mode === 'play' && s.tutorialStep === 2 && !highlightedShop) {
         btn.classList.add('tutorial-spotlight');
         highlightedShop = true;
       }
-      btn.title = `${def.name}（${CATEGORY_LABELS[def.category].name}）：${def.description}`;
+      btn.title = `${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${CATEGORY_LABELS[def.category].name}）：${def.description}`;
 
       const img = document.createElement('img');
-      img.src = getSpiritIconDataUrl(offer.defId, 1);
+      img.src = getSpiritIconDataUrl(offer.defId, offer.tier);
       img.alt = def.name;
 
       const info = document.createElement('div');
@@ -663,8 +891,8 @@ export class HudController {
       if (!offer.purchased) {
         const tag = document.createElement('span');
         tag.className = 'shop-card-cat';
-        tag.textContent = cat.name === '护体增幅' ? '护体' : cat.name;
-        tag.style.color = cat.color;
+        tag.textContent = offer.tier >= 2 ? '二阶' : cat.name === '护体增幅' ? '护体' : cat.name;
+        tag.style.color = offer.tier >= 2 ? '#8c5a10' : cat.color;
         metaRow.appendChild(tag);
       }
 
@@ -689,6 +917,14 @@ export class HudController {
   private syncModal(): void {
     const s = this.engine.state;
     this.elModalContent.innerHTML = '';
+    this.elModalContent.classList.remove('modal-panel-wide');
+
+    if (this.metaOpen) {
+      this.elModalContent.classList.add('modal-panel-wide');
+      this.elModalBackdrop.classList.remove('is-hidden');
+      this.renderMetaModal();
+      return;
+    }
 
     if (this.helpOpen) {
       this.elModalBackdrop.classList.remove('is-hidden');
@@ -709,6 +945,146 @@ export class HudController {
     }
 
     this.elModalBackdrop.classList.add('is-hidden');
+  }
+
+  private renderMetaModal(): void {
+    const meta = this.engine.meta;
+    const lvInfo = countTotalUpgradeLevels(meta);
+
+    const header = document.createElement('div');
+    header.className = 'meta-header';
+
+    const titleWrap = document.createElement('div');
+    const title = document.createElement('h2');
+    title.className = 'modal-title meta-modal-title';
+    title.textContent = '道韵修行';
+
+    const sub = document.createElement('p');
+    sub.className = 'modal-sub meta-modal-sub';
+    sub.textContent = '以历练所得道韵温养灵脉、淬炼器灵，永久生效。';
+    titleWrap.append(title, sub);
+
+    const wallet = document.createElement('div');
+    wallet.className = 'meta-wallet';
+    wallet.innerHTML = `
+      <span class="meta-wallet-label">道韵余额</span>
+      <strong id="meta-dao-balance">${meta.daoEssence}</strong>
+      <span class="meta-wallet-sub">已修 ${lvInfo.current} / ${lvInfo.max} 重</span>
+    `;
+
+    header.append(titleWrap, wallet);
+
+    const grid = document.createElement('div');
+    grid.className = 'meta-grid';
+
+    for (const def of META_UPGRADES) {
+      const lv = meta.upgrades[def.id] ?? 0;
+      const cost = getMetaUpgradeCost(def, lv);
+      const isMax = cost === null;
+      const canBuy = !isMax && meta.daoEssence >= cost;
+
+      const node = document.createElement('div');
+      node.className = `meta-node${isMax ? ' is-max' : canBuy ? ' is-affordable' : ''}`;
+      node.style.setProperty('--node-accent', def.accent);
+      node.dataset.upgradeId = def.id;
+
+      const nodeTop = document.createElement('div');
+      nodeTop.className = 'meta-node-top';
+
+      const seal = document.createElement('span');
+      seal.className = 'meta-node-seal';
+      seal.textContent = def.seal;
+
+      const headInfo = document.createElement('div');
+      headInfo.className = 'meta-node-head';
+
+      const nameRow = document.createElement('div');
+      nameRow.className = 'meta-node-name-row';
+      nameRow.innerHTML = `
+        <strong>${def.name}</strong>
+        <span class="meta-node-cat">${def.category}</span>
+        <span class="meta-node-lv">Lv ${lv}/${def.maxLevel}</span>
+      `;
+
+      const pips = document.createElement('div');
+      pips.className = 'meta-pips';
+      for (let i = 0; i < def.maxLevel; i++) {
+        const pip = document.createElement('i');
+        pip.className = `meta-pip${i < lv ? ' is-filled' : ''}`;
+        pips.appendChild(pip);
+      }
+
+      headInfo.append(nameRow, pips);
+      nodeTop.append(seal, headInfo);
+
+      const desc = document.createElement('p');
+      desc.className = 'meta-node-desc';
+      desc.textContent = def.summary;
+
+      const foot = document.createElement('div');
+      foot.className = 'meta-node-foot';
+
+      const curText = document.createElement('span');
+      curText.className = 'meta-node-cur';
+      curText.textContent = def.effectText(lv);
+
+      const buyBtn = document.createElement('button');
+      buyBtn.type = 'button';
+      buyBtn.className = `meta-buy-btn${canBuy ? ' is-ready' : ''}`;
+      buyBtn.disabled = !canBuy;
+      buyBtn.textContent = isMax ? '已臻圆满' : `突破 · ${cost} 道韵`;
+      buyBtn.addEventListener('click', () => {
+        if (this.engine.buyMetaUpgrade(def.id)) {
+          this.sync(true);
+        }
+      });
+
+      foot.append(curText, buyBtn);
+      node.append(nodeTop, desc, foot);
+      grid.appendChild(node);
+    }
+
+    const row = document.createElement('div');
+    row.className = 'modal-btn-row meta-footer-row';
+
+    if (this.engine.state.mode === 'title') {
+      const startBtn = document.createElement('button');
+      startBtn.type = 'button';
+      startBtn.className = 'primary-cta cta-compact';
+      startBtn.textContent = '带着新修为 · 开始演阵';
+      startBtn.addEventListener('click', () => {
+        this.metaOpen = false;
+        this.engine.audio.playClick();
+        this.engine.setupNewRun();
+        this.sync();
+      });
+      row.appendChild(startBtn);
+    } else if (this.engine.state.phase === 'victory' || this.engine.state.phase === 'defeat') {
+      const retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.className = 'primary-cta cta-compact';
+      retryBtn.textContent = '带着新修为 · 再开一局';
+      retryBtn.addEventListener('click', () => {
+        this.metaOpen = false;
+        this.engine.audio.playClick();
+        this.engine.setupNewRun();
+        this.sync();
+      });
+      row.appendChild(retryBtn);
+    }
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'icon-btn';
+    closeBtn.textContent = '返回';
+    closeBtn.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.metaOpen = false;
+      this.sync(true);
+    });
+    row.appendChild(closeBtn);
+
+    this.elModalContent.append(header, grid, row);
   }
 
   private renderDraftModal(): void {
@@ -769,32 +1145,60 @@ export class HudController {
 
   private renderEndModal(victory: boolean): void {
     const s = this.engine.state;
+    const summary = s.lastRunSummary;
+    const meta = this.engine.meta;
+    const canUpgrade = canAffordAnyMetaUpgrade(meta);
 
     const title = document.createElement('h2');
     title.className = 'modal-title';
-    title.textContent = victory ? '破阵功成 · 阵道大成' : '阵眼崩解 · 功亏一篑';
+    title.textContent = victory ? '破阵功成 · 阵道大成' : '阵眼崩解 · 历练结算';
 
     const sub = document.createElement('p');
     sub.className = 'modal-sub';
     sub.textContent = victory
-      ? '十五重水墨妖潮已尽数伏诛，可继续挑战无尽演阵或导出终阵宣纸海报留念。'
-      : `止步于第 ${s.wave} 波，调转环向与几何共鸣后再试锋芒。`;
+      ? '十五重水墨妖潮已尽数伏诛！本局道韵已入丹田，可继续无尽演阵或前往道韵修行突破境界。'
+      : `止步于第 ${s.wave} 波，已将本局历练化作永久「道韵」，前往道韵修行强化根基后再试锋芒！`;
+
+    const daoBanner = document.createElement('div');
+    daoBanner.className = 'settlement-dao-banner';
+    daoBanner.innerHTML = `
+      <div class="settlement-dao-left">
+        <span class="settlement-dao-seal">道</span>
+        <div>
+          <div class="settlement-dao-label">本局收获永久道韵${summary?.isNewRecord ? ' · 新波次纪录！' : ''}</div>
+          <div class="settlement-dao-sub">当前总余额：${meta.daoEssence} 道韵（已自动存档）</div>
+        </div>
+      </div>
+      <strong class="settlement-dao-amount">+${summary?.daoEarned ?? 14}</strong>
+    `;
 
     const stats = document.createElement('div');
     stats.className = 'summary-stats';
     stats.innerHTML = `
-      <div class="summary-box"><span>通关波次</span><strong>第 ${s.wave} 波</strong></div>
-      <div class="summary-box"><span>伏妖总数</span><strong>${s.totalKills}</strong></div>
-      <div class="summary-box"><span>三环交汇 / 升阶</span><strong>${s.totalAlignments} / ${s.totalMerges}</strong></div>
+      <div class="summary-box"><span>抵达波次</span><strong>第 ${summary?.waveReached ?? s.wave} 波</strong></div>
+      <div class="summary-box"><span>伏妖总数</span><strong>${summary?.totalKills ?? s.totalKills}</strong></div>
+      <div class="summary-box"><span>巅峰共鸣</span><strong>${summary?.peakSynergies ?? s.peakSynergies} / 10</strong></div>
     `;
 
     const row = document.createElement('div');
     row.className = 'modal-btn-row';
 
+    const metaBtn = document.createElement('button');
+    metaBtn.type = 'button';
+    metaBtn.id = 'btn-settlement-meta';
+    metaBtn.className = canUpgrade ? 'primary-cta cta-compact is-meta-highlight' : 'icon-btn btn-accent-gold';
+    metaBtn.textContent = canUpgrade ? '前往道韵修行（可突破！）' : '前往道韵修行';
+    metaBtn.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.metaOpen = true;
+      this.syncModal();
+    });
+    row.appendChild(metaBtn);
+
     if (victory) {
       const endlessBtn = document.createElement('button');
       endlessBtn.type = 'button';
-      endlessBtn.className = 'primary-cta cta-compact';
+      endlessBtn.className = 'icon-btn btn-accent-gold';
       endlessBtn.textContent = '继续无尽演阵';
       endlessBtn.addEventListener('click', () => {
         this.engine.continueEndless();
@@ -803,24 +1207,38 @@ export class HudController {
       row.appendChild(endlessBtn);
     }
 
-    const posterBtn = document.createElement('button');
-    posterBtn.type = 'button';
-    posterBtn.className = 'icon-btn btn-accent-gold';
-    posterBtn.textContent = '导出阵图海报 PNG';
-    posterBtn.addEventListener('click', () => exportFormationPoster(this.engine.state));
-    row.appendChild(posterBtn);
-
     const retryBtn = document.createElement('button');
     retryBtn.type = 'button';
-    retryBtn.className = 'icon-btn';
-    retryBtn.textContent = '重开一局';
+    retryBtn.className = canUpgrade ? 'icon-btn' : 'primary-cta cta-compact';
+    retryBtn.textContent = '再开一局';
     retryBtn.addEventListener('click', () => {
+      this.engine.audio.playClick();
       this.engine.setupNewRun();
       this.sync();
     });
     row.appendChild(retryBtn);
 
-    this.elModalContent.append(title, sub, stats, row);
+    const homeBtn = document.createElement('button');
+    homeBtn.type = 'button';
+    homeBtn.className = 'icon-btn';
+    homeBtn.textContent = '返回首页';
+    homeBtn.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.engine.enterTitleHub(false);
+      this.sync();
+    });
+    row.appendChild(homeBtn);
+
+    if (victory) {
+      const posterBtn = document.createElement('button');
+      posterBtn.type = 'button';
+      posterBtn.className = 'icon-btn';
+      posterBtn.textContent = '导出阵图海报 PNG';
+      posterBtn.addEventListener('click', () => exportFormationPoster(this.engine.state));
+      row.appendChild(posterBtn);
+    }
+
+    this.elModalContent.append(title, sub, daoBanner, stats, row);
   }
 
   private renderHelpModal(): void {
@@ -830,17 +1248,17 @@ export class HudController {
 
     const sub = document.createElement('p');
     sub.className = 'modal-sub';
-    sub.textContent = '以三环几何运转驱使器灵，共鸣借势，御水墨妖潮于宣纸之上。';
+    sub.textContent = '以三环几何运转驱使器灵，共鸣借势，主动落雷，御水墨妖潮于宣纸之上。';
 
     const grid = document.createElement('div');
     grid.className = 'help-grid';
     grid.innerHTML = `
       <div class="help-box">
-        <h4>布阵与操作</h4>
-        • 布阵期可<strong>拖拽</strong>或<strong>点选再点目标槽</strong>，空槽会自动亮起金色共鸣提示（如成对角、成三角、成四象）。<br/>
-        • 随时点击左侧「三环转向」切换内/中/外环顺逆时针，精确微调交汇节奏。<br/>
-        • 凑齐 3 枚同名同阶器灵可<strong>三合一升阶</strong>（一阶 → 二阶 → 三阶仙器），外观与威力跃升。<br/>
-        • 快捷键：<code>Space</code> 开波/暂停，<code>1</code>/<code>2</code> 倍速，<code>M</code> 静音，<code>Esc</code> 取消选中。
+        <h4>布阵、天雷与局外修行</h4>
+        • <strong>布阵落子</strong>：布阵期拖拽或点选落子，空槽亮起金色共鸣提示；凑齐 3 枚同名同阶可<strong>三合一升阶</strong>。<br/>
+        • <strong>主动技「阵眼天雷」</strong>：演阵战斗中充能满后，<strong>点击画布任意位置</strong>或按 <code>Space</code> 召唤天雷重创墨妖并加速附近器灵！<br/>
+        • <strong>道韵修行</strong>：每局无论胜败皆可结算永久<strong>道韵</strong>，在首页或结算界面永久强化 8 大仙道节点。<br/>
+        • 快捷键：<code>Space</code> 开波/放天雷，<code>P</code> 暂停，<code>1</code>/<code>2</code> 倍速，<code>M</code> 静音，<code>Esc</code> 取消选中。
       </div>
       <div class="help-box">
         <h4>十重几何与元素共鸣</h4>
@@ -854,15 +1272,32 @@ export class HudController {
 
     const row = document.createElement('div');
     row.className = 'modal-btn-row';
-    const replayBtn = document.createElement('button');
-    replayBtn.type = 'button';
-    replayBtn.className = 'icon-btn btn-accent-gold';
-    replayBtn.textContent = '重播新手引导';
-    replayBtn.addEventListener('click', () => {
-      this.helpOpen = false;
-      this.engine.restartTutorial();
-      this.sync();
-    });
+    if (this.engine.state.mode === 'play') {
+      const replayBtn = document.createElement('button');
+      replayBtn.type = 'button';
+      replayBtn.className = 'icon-btn btn-accent-gold';
+      replayBtn.textContent = '重播新手引导';
+      replayBtn.addEventListener('click', () => {
+        this.helpOpen = false;
+        this.engine.restartTutorial();
+        this.sync();
+      });
+      row.appendChild(replayBtn);
+
+      if (this.engine.state.phase !== 'victory' && this.engine.state.phase !== 'defeat') {
+        const settleBtn = document.createElement('button');
+        settleBtn.type = 'button';
+        settleBtn.id = 'btn-abandon-settle';
+        settleBtn.className = 'icon-btn';
+        settleBtn.textContent = '提前结算本局（领道韵）';
+        settleBtn.addEventListener('click', () => {
+          this.helpOpen = false;
+          this.engine.abandonAndSettleRun();
+          this.sync();
+        });
+        row.appendChild(settleBtn);
+      }
+    }
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'primary-cta cta-compact';
@@ -871,7 +1306,7 @@ export class HudController {
       this.helpOpen = false;
       this.syncModal();
     });
-    row.append(replayBtn, closeBtn);
+    row.appendChild(closeBtn);
 
     this.elModalContent.append(title, sub, grid, row);
   }

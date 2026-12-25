@@ -1,5 +1,6 @@
 import { AudioSynth } from '../audio/synth.ts';
 import { GALLERY_PRESETS } from '../data/gallery.ts';
+import type { MetaUpgradeId } from '../data/metaUpgrades.ts';
 import {
   BENCH_SIZE,
   CORE_RADIUS,
@@ -15,22 +16,34 @@ import {
   getTierPowerScale,
 } from '../data/spirits.ts';
 import { ENEMY_DEFS, PASSIVE_DEFS, PASSIVE_LIST, getWaveDef } from '../data/waves.ts';
+import {
+  calculateRunDaoReward,
+  computeMetaBonuses,
+  loadMetaProfile,
+  purchaseMetaUpgrade,
+  saveMetaProfile,
+  type ComputedMetaBonuses,
+  type MetaProfile,
+} from '../storage/meta.ts';
 import type {
   DraftOption,
   EnemyEntity,
   EnemyKind,
   GameMode,
+  GamePhase,
   GameState,
   MergeCandidate,
   PassiveId,
   ProjectileEntity,
   RingDirection,
   RingIndex,
+  RingState,
   ShopOffer,
   SlotRef,
   SpiritId,
   SpiritInstance,
   SpiritTier,
+  TutorialStep,
 } from '../types/game.ts';
 import {
   TAU,
@@ -78,19 +91,77 @@ function pickRandom<T>(arr: readonly T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
+interface StashedPlayRun {
+  phase: GamePhase;
+  wave: number;
+  endless: boolean;
+  coreHp: number;
+  coreMaxHp: number;
+  coreShield: number;
+  essence: number;
+  rerollCost: number;
+  totalKills: number;
+  elitesSlain: number;
+  peakSynergies: number;
+  totalAlignments: number;
+  totalMerges: number;
+  waveElapsed: number;
+  thunderCooldown: number;
+  thunderMaxCooldown: number;
+  rings: [RingState, RingState, RingState];
+  bench: Array<SpiritInstance | null>;
+  shop: ShopOffer[];
+  passives: Partial<Record<PassiveId, number>>;
+  draftOptions: DraftOption[];
+  tutorialStep: TutorialStep;
+  enemies: EnemyEntity[];
+  pendingSpawns: GameState['pendingSpawns'];
+  waveTotalEnemies: number;
+  waveSpawnedEnemies: number;
+  waveDefeatedEnemies: number;
+}
+
 export class AuraArrayEngine {
   readonly state: GameState;
   readonly audio: AudioSynth;
+  meta: MetaProfile;
+  private stashedRun: StashedPlayRun | null = null;
 
   constructor(audio: AudioSynth) {
     this.audio = audio;
+    this.meta = loadMetaProfile();
     this.state = this.createInitialState();
-    this.setupNewRun();
+    this.enterTitleHub(false);
+  }
+
+  getMetaBonuses(): ComputedMetaBonuses {
+    return computeMetaBonuses(this.meta);
+  }
+
+  hasActiveRun(): boolean {
+    if (this.state.mode === 'play') {
+      return this.state.phase === 'prep' || this.state.phase === 'combat' || this.state.phase === 'draft';
+    }
+    return this.stashedRun !== null;
+  }
+
+  getActiveRunWave(): number {
+    if (this.state.mode === 'play') return this.state.wave;
+    return this.stashedRun?.wave ?? 1;
+  }
+
+  buyMetaUpgrade(id: MetaUpgradeId): boolean {
+    const ok = purchaseMetaUpgrade(this.meta, id);
+    if (!ok) return false;
+    this.audio.playMetaUpgrade();
+    this.bumpUi();
+    return true;
   }
 
   private createInitialState(): GameState {
+    const bonuses = computeMetaBonuses(this.meta);
     return {
-      mode: 'play',
+      mode: 'title',
       phase: 'prep',
       wave: 1,
       endless: false,
@@ -101,19 +172,29 @@ export class AuraArrayEngine {
       activeGalleryId: GALLERY_PRESETS[0].id,
       tutorialStep: 0,
 
-      coreHp: 120,
-      coreMaxHp: 120,
+      coreHp: 120 + bonuses.coreMaxHpBonus,
+      coreMaxHp: 120 + bonuses.coreMaxHpBonus,
       coreShield: 0,
       coreHitFlash: 0,
       coreHealFlash: 0,
 
-      essence: 12,
+      essence: 10 + bonuses.startEssenceBonus,
       rerollCost: 2,
       totalKills: 0,
+      elitesSlain: 0,
+      peakSynergies: 0,
       totalAlignments: 0,
       totalMerges: 0,
       time: 0,
       waveElapsed: 0,
+
+      thunderCooldown: 0,
+      thunderMaxCooldown: bonuses.thunderCooldown,
+      thunderFlash: 0,
+      screenShake: 0,
+
+      runSettled: false,
+      lastRunSummary: null,
 
       rings: [
         { index: 0, angle: -Math.PI / 2, dir: RING_CONFIGS[0].defaultDir, slots: Array(4).fill(null) },
@@ -210,24 +291,161 @@ export class AuraArrayEngine {
     };
   }
 
+  private stashCurrentPlayRunIfActive(): void {
+    const s = this.state;
+    if (
+      s.mode === 'play' &&
+      (s.phase === 'prep' || s.phase === 'combat' || s.phase === 'draft')
+    ) {
+      this.stashedRun = {
+        phase: s.phase,
+        wave: s.wave,
+        endless: s.endless,
+        coreHp: s.coreHp,
+        coreMaxHp: s.coreMaxHp,
+        coreShield: s.coreShield,
+        essence: s.essence,
+        rerollCost: s.rerollCost,
+        totalKills: s.totalKills,
+        elitesSlain: s.elitesSlain,
+        peakSynergies: s.peakSynergies,
+        totalAlignments: s.totalAlignments,
+        totalMerges: s.totalMerges,
+        waveElapsed: s.waveElapsed,
+        thunderCooldown: s.thunderCooldown,
+        thunderMaxCooldown: s.thunderMaxCooldown,
+        rings: s.rings,
+        bench: s.bench,
+        shop: s.shop,
+        passives: s.passives,
+        draftOptions: s.draftOptions,
+        tutorialStep: s.tutorialStep,
+        enemies: s.enemies,
+        pendingSpawns: s.pendingSpawns,
+        waveTotalEnemies: s.waveTotalEnemies,
+        waveSpawnedEnemies: s.waveSpawnedEnemies,
+        waveDefeatedEnemies: s.waveDefeatedEnemies,
+      };
+    }
+  }
+
+  enterTitleHub(preserveActiveRun = true): void {
+    if (preserveActiveRun) {
+      this.stashCurrentPlayRunIfActive();
+    } else {
+      this.stashedRun = null;
+    }
+
+    const s = this.state;
+    s.mode = 'title';
+    s.phase = 'combat';
+    s.paused = false;
+    s.selectedSlot = null;
+    s.hoveredSlot = null;
+    s.coreMaxHp = 120;
+    s.coreHp = 120;
+    s.coreShield = 30;
+    s.screenShake = 0;
+    this.clearCombatEntities();
+
+    // Load an iconic, serene rotating geometric cultivation formation as live backdrop
+    const showcase = GALLERY_PRESETS[2] ?? GALLERY_PRESETS[0];
+    s.rings = [
+      { index: 0, angle: -Math.PI / 2, dir: showcase.ringDirs[0], slots: Array(4).fill(null) },
+      { index: 1, angle: -Math.PI / 2, dir: showcase.ringDirs[1], slots: Array(6).fill(null) },
+      { index: 2, angle: -Math.PI / 2, dir: showcase.ringDirs[2], slots: Array(8).fill(null) },
+    ];
+    for (const p of showcase.placements) {
+      const ring = s.rings[p.ring];
+      if (p.slot >= 0 && p.slot < ring.slots.length) {
+        ring.slots[p.slot] = this.createSpirit(p.defId, p.tier);
+      }
+    }
+
+    evaluateSynergies(s);
+    this.syncShieldArcs();
+    this.bumpUi();
+  }
+
+  resumeActiveRun(): boolean {
+    if (!this.stashedRun) {
+      this.setupNewRun();
+      return true;
+    }
+    const saved = this.stashedRun;
+    this.stashedRun = null;
+
+    const s = this.state;
+    this.clearCombatEntities();
+    s.mode = 'play';
+    s.phase = saved.phase;
+    s.wave = saved.wave;
+    s.endless = saved.endless;
+    s.paused = false;
+    s.coreHp = saved.coreHp;
+    s.coreMaxHp = saved.coreMaxHp;
+    s.coreShield = saved.coreShield;
+    s.essence = saved.essence;
+    s.rerollCost = saved.rerollCost;
+    s.totalKills = saved.totalKills;
+    s.elitesSlain = saved.elitesSlain;
+    s.peakSynergies = saved.peakSynergies;
+    s.totalAlignments = saved.totalAlignments;
+    s.totalMerges = saved.totalMerges;
+    s.waveElapsed = saved.waveElapsed;
+    s.thunderCooldown = saved.thunderCooldown;
+    s.thunderMaxCooldown = saved.thunderMaxCooldown;
+    s.rings = saved.rings;
+    s.bench = saved.bench;
+    s.shop = saved.shop;
+    s.passives = saved.passives;
+    s.draftOptions = saved.draftOptions;
+    s.tutorialStep = saved.tutorialStep;
+    s.enemies = saved.enemies;
+    s.pendingSpawns = saved.pendingSpawns;
+    s.waveTotalEnemies = saved.waveTotalEnemies;
+    s.waveSpawnedEnemies = saved.waveSpawnedEnemies;
+    s.waveDefeatedEnemies = saved.waveDefeatedEnemies;
+    s.selectedSlot = null;
+    s.hoveredSlot = null;
+    s.runSettled = false;
+    s.lastRunSummary = null;
+
+    evaluateSynergies(s);
+    this.syncShieldArcs();
+    this.bumpUi();
+    return true;
+  }
+
   setupNewRun(): void {
     const s = this.state;
+    const bonuses = computeMetaBonuses(this.meta);
+    this.stashedRun = null;
+
     s.mode = 'play';
     s.phase = 'prep';
     s.wave = 1;
     s.endless = false;
     s.paused = false;
-    s.coreMaxHp = 120;
-    s.coreHp = 120;
+    s.coreMaxHp = 120 + bonuses.coreMaxHpBonus;
+    s.coreHp = s.coreMaxHp;
     s.coreShield = 0;
     s.coreHitFlash = 0;
     s.coreHealFlash = 0;
-    s.essence = 10;
+    s.essence = 10 + bonuses.startEssenceBonus;
     s.rerollCost = 2;
     s.totalKills = 0;
+    s.elitesSlain = 0;
+    s.peakSynergies = 0;
     s.totalAlignments = 0;
     s.totalMerges = 0;
     s.waveElapsed = 0;
+    s.thunderCooldown = 0;
+    s.thunderMaxCooldown = bonuses.thunderCooldown;
+    s.thunderFlash = 0;
+    s.screenShake = 0;
+    s.runSettled = false;
+    s.lastRunSummary = null;
     s.passives = {};
     s.draftOptions = [];
     s.selectedSlot = null;
@@ -235,36 +453,57 @@ export class AuraArrayEngine {
 
     this.clearCombatEntities();
 
-    s.rings[0] = {
-      index: 0,
-      angle: -Math.PI / 2,
-      dir: RING_CONFIGS[0].defaultDir,
-      slots: Array(4).fill(null),
-    };
-    s.rings[1] = {
-      index: 1,
-      angle: -Math.PI / 2,
-      dir: RING_CONFIGS[1].defaultDir,
-      slots: Array(6).fill(null),
-    };
-    s.rings[2] = {
-      index: 2,
-      angle: -Math.PI / 2,
-      dir: RING_CONFIGS[2].defaultDir,
-      slots: Array(8).fill(null),
-    };
+    s.rings = [
+      {
+        index: 0,
+        angle: -Math.PI / 2,
+        dir: RING_CONFIGS[0].defaultDir,
+        slots: Array(4).fill(null),
+      },
+      {
+        index: 1,
+        angle: -Math.PI / 2,
+        dir: RING_CONFIGS[1].defaultDir,
+        slots: Array(6).fill(null),
+      },
+      {
+        index: 2,
+        angle: -Math.PI / 2,
+        dir: RING_CONFIGS[2].defaultDir,
+        slots: Array(8).fill(null),
+      },
+    ];
     s.bench = Array(BENCH_SIZE).fill(null);
 
     // Give a balanced, immediately satisfying starter formation so player sees synergy right away
-    s.rings[0].slots[0] = this.createSpirit('celadon_sword', 1);
+    const starterSwordTier: SpiritTier = bonuses.openingRelicLevel >= 2 ? 2 : 1;
+    s.rings[0].slots[0] = this.createSpirit('celadon_sword', starterSwordTier);
     s.rings[1].slots[0] = this.createSpirit('cinnabar_spring', 1);
     s.rings[2].slots[0] = this.createSpirit('frost_halo', 1);
     s.bench[0] = this.createSpirit('celadon_sword', 1);
+
+    // Opening Relic meta upgrade grants starter relics!
+    if (bonuses.openingRelicLevel >= 1) {
+      const starterRelicPool: PassiveId[] = [
+        'sword_split',
+        'bounty_kill',
+        'thunder_chain',
+        'haste_all',
+        'crit_resonance',
+      ];
+      const firstRelic = pickRandom(starterRelicPool);
+      this.applyPassive(firstRelic);
+      if (bonuses.openingRelicLevel >= 3) {
+        const secondRelic = pickRandom(starterRelicPool.filter((id) => id !== firstRelic));
+        this.applyPassive(secondRelic);
+      }
+    }
 
     s.tutorialStep = readTutorialDone() ? 0 : 1;
 
     this.refreshShopOffers(false);
     evaluateSynergies(s);
+    this.trackPeakSynergies();
     this.syncShieldArcs();
     this.bumpUi();
   }
@@ -315,11 +554,18 @@ export class AuraArrayEngine {
   setMode(mode: GameMode): void {
     if (this.state.mode === mode) return;
     this.audio.playClick();
-    if (mode === 'gallery') {
+    if (mode === 'title') {
+      this.enterTitleHub(true);
+    } else if (mode === 'gallery') {
+      this.stashCurrentPlayRunIfActive();
       this.state.mode = 'gallery';
       this.loadGalleryPreset(this.state.activeGalleryId);
     } else {
-      this.setupNewRun();
+      if (this.stashedRun) {
+        this.resumeActiveRun();
+      } else {
+        this.setupNewRun();
+      }
     }
   }
 
@@ -657,9 +903,16 @@ export class AuraArrayEngine {
     return mergedCount;
   }
 
+  getRerollCost(): number {
+    const s = this.state;
+    const bonuses = computeMetaBonuses(this.meta);
+    return Math.max(1, s.rerollCost - (s.passives.essence_flow ?? 0) - bonuses.shopRerollDiscount);
+  }
+
   refreshShopOffers(chargeCost: boolean): boolean {
     const s = this.state;
-    const cost = Math.max(1, s.rerollCost - (s.passives.essence_flow ?? 0));
+    const bonuses = computeMetaBonuses(this.meta);
+    const cost = this.getRerollCost();
     if (chargeCost) {
       if (!this.canEditFormation() || s.essence < cost) return false;
       s.essence -= cost;
@@ -670,10 +923,16 @@ export class AuraArrayEngine {
     for (let i = 0; i < 3; i++) {
       const idx = Math.floor(Math.random() * pool.length);
       const def = pool.splice(idx, 1)[0] ?? pickRandom(SPIRIT_DEFS);
+      const isTier2 =
+        bonuses.shopTier2Chance > 0 &&
+        s.wave >= 1 &&
+        Math.random() < bonuses.shopTier2Chance;
+      const tier: SpiritTier = isTier2 ? 2 : 1;
       offers.push({
         id: nextUid('shop'),
         defId: def.id,
-        cost: def.cost,
+        tier,
+        cost: isTier2 ? Math.round(def.cost * 1.9) : def.cost,
         purchased: false,
       });
     }
@@ -696,8 +955,8 @@ export class AuraArrayEngine {
 
     s.essence -= offer.cost;
     offer.purchased = true;
-    this.addSpiritToBenchOrRing(offer.defId, 1);
-    this.audio.playPlace(1);
+    this.addSpiritToBenchOrRing(offer.defId, offer.tier);
+    this.audio.playPlace(offer.tier === 2 ? 0 : 1);
     if (s.tutorialStep === 2) {
       s.tutorialStep = 3;
     }
@@ -712,6 +971,8 @@ export class AuraArrayEngine {
 
     s.phase = 'combat';
     s.selectedSlot = null;
+    s.thunderCooldown = 0;
+    s.thunderMaxCooldown = computeMetaBonuses(this.meta).thunderCooldown;
     if (s.tutorialStep > 0) {
       s.tutorialStep = 0;
       writeTutorialDone(true);
@@ -785,19 +1046,32 @@ export class AuraArrayEngine {
       accent: spiritDef.visual.primary,
     });
 
-    // Card 2: Array Passive (阵道真言) or another Spirit if all passives maxed
+    // Card 2: Build-defining Array Relic (阵道奇遇) prioritized over standard passives
     const availablePassives = PASSIVE_LIST.filter(
       (p) => (s.passives[p.id] ?? 0) < p.maxStacks
     );
+    const featuredIds: PassiveId[] = [
+      'sword_split',
+      'triple_echo',
+      'bounty_kill',
+      'thunder_chain',
+      'shield_thorns',
+    ];
+    const featuredAvailable = availablePassives.filter((p) => featuredIds.includes(p.id));
     if (availablePassives.length > 0) {
-      const p = pickRandom(availablePassives);
+      const pool =
+        featuredAvailable.length > 0 && Math.random() < 0.65
+          ? featuredAvailable
+          : availablePassives;
+      const p = pickRandom(pool);
       const curStacks = s.passives[p.id] ?? 0;
+      const isRelic = featuredIds.includes(p.id);
       options.push({
         id: nextUid('draft'),
         kind: 'passive',
         passiveId: p.id,
         title: p.name,
-        subtitle: `阵道真言 (${curStacks}/${p.maxStacks})`,
+        subtitle: `${isRelic ? '阵道奇遇' : '阵道真言'} (${curStacks}/${p.maxStacks})`,
         description: p.description,
         accent: p.accent,
       });
@@ -880,13 +1154,269 @@ export class AuraArrayEngine {
     }
   }
 
+  private countActiveSynergies(): number {
+    const syn = this.state.synergy;
+    let count = 0;
+    if (syn.oppositions.length > 0) count += 1;
+    if (syn.triads.length > 0) count += 1;
+    if (syn.quadrants.length > 0) count += 1;
+    if (syn.hexagramActive) count += 1;
+    if (syn.baguaActive) count += 1;
+    if (syn.alignmentCount > 0) count += 1;
+    if (syn.taijiActive) count += 1;
+    if (syn.swordArrayActive) count += 1;
+    if (syn.frostThunderActive) count += 1;
+    if (syn.flameGuardActive) count += 1;
+    return count;
+  }
+
+  private trackPeakSynergies(): void {
+    if (this.state.mode !== 'play') return;
+    const active = this.countActiveSynergies();
+    if (active > this.state.peakSynergies) {
+      this.state.peakSynergies = active;
+    }
+  }
+
+  private settleCurrentRun(victory: boolean): void {
+    const s = this.state;
+    if (s.runSettled) return;
+    s.runSettled = true;
+    this.trackPeakSynergies();
+    this.stashedRun = null;
+
+    const wavesCleared = victory ? s.wave : Math.max(0, s.wave - 1);
+    const daoEarned = calculateRunDaoReward({
+      waveReached: s.wave,
+      wavesCleared,
+      totalKills: s.totalKills,
+      elitesSlain: s.elitesSlain,
+      peakSynergies: s.peakSynergies,
+      victory,
+    });
+
+    const isNewRecord = s.wave > this.meta.highestWave;
+    this.meta.daoEssence += daoEarned;
+    this.meta.totalEarnedDao += daoEarned;
+    this.meta.totalRuns += 1;
+    if (victory) this.meta.totalVictories += 1;
+    if (isNewRecord) this.meta.highestWave = s.wave;
+    saveMetaProfile(this.meta);
+
+    s.lastRunSummary = {
+      victory,
+      waveReached: s.wave,
+      wavesCleared,
+      totalKills: s.totalKills,
+      elitesSlain: s.elitesSlain,
+      peakSynergies: s.peakSynergies,
+      daoEarned,
+      isNewRecord,
+    };
+  }
+
+  canCastThunderStrike(): boolean {
+    const s = this.state;
+    return s.mode === 'play' && s.phase === 'combat' && !s.paused && s.thunderCooldown <= 0;
+  }
+
+  private pickAutoThunderTarget(): { x: number; y: number } {
+    const enemies = this.state.enemies.filter((e) => e.hp > 0);
+    if (enemies.length === 0) {
+      return { x: 0, y: -120 };
+    }
+    // Find densest enemy cluster (bias slightly toward enemies closer to the Core)
+    let best = enemies[0];
+    let bestScore = -1;
+    for (const cand of enemies) {
+      let neighbors = 0;
+      for (const other of enemies) {
+        if (Math.hypot(other.x - cand.x, other.y - cand.y) <= 105) {
+          neighbors += other.kind === 'boss' ? 3 : other.kind === 'ward' ? 1.8 : 1;
+        }
+      }
+      const dist = Math.hypot(cand.x, cand.y);
+      const urgency = Math.max(0.4, 1.8 - dist / WORLD_RADIUS);
+      const score = neighbors * urgency;
+      if (score > bestScore) {
+        bestScore = score;
+        best = cand;
+      }
+    }
+    return { x: best.x, y: best.y };
+  }
+
+  castThunderStrike(worldX?: number, worldY?: number): boolean {
+    if (!this.canCastThunderStrike()) return false;
+    const s = this.state;
+    const bonuses = computeMetaBonuses(this.meta);
+
+    const target =
+      worldX !== undefined && worldY !== undefined
+        ? { x: clamp(worldX, -WORLD_RADIUS, WORLD_RADIUS), y: clamp(worldY, -WORLD_RADIUS, WORLD_RADIUS) }
+        : this.pickAutoThunderTarget();
+
+    s.thunderMaxCooldown = bonuses.thunderCooldown;
+    s.thunderCooldown = s.thunderMaxCooldown;
+    s.thunderFlash = 1.0;
+    s.screenShake = Math.max(s.screenShake, 7.5);
+    this.audio.playThunderStrike();
+
+    const radius = bonuses.thunderRadius;
+    const damage = (58 + s.wave * 11) * bonuses.thunderDamageMult;
+
+    this.applyThunderImpact(target.x, target.y, radius, damage, true);
+
+    // Energize nearby spirits so they immediately follow up!
+    for (const ring of s.rings) {
+      ring.slots.forEach((sp, slotIdx) => {
+        if (!sp) return;
+        const pos = getSlotPosition(ring, slotIdx);
+        if (Math.hypot(pos.x - target.x, pos.y - target.y) <= radius + 68) {
+          sp.cooldown *= 0.55;
+          sp.castFlash = Math.max(sp.castFlash, 0.85);
+        }
+      });
+    }
+
+    // 雷击连环 relic: chain extra secondary thunder strikes onto nearby enemies!
+    const chainStacks = s.passives.thunder_chain ?? 0;
+    if (chainStacks > 0) {
+      const chainCount = chainStacks * 2;
+      const candidates = s.enemies
+        .filter((e) => e.hp > 0 && Math.hypot(e.x - target.x, e.y - target.y) > 26)
+        .sort(
+          (a, b) =>
+            Math.hypot(a.x - target.x, a.y - target.y) - Math.hypot(b.x - target.x, b.y - target.y)
+        );
+      for (let i = 0; i < Math.min(chainCount, candidates.length); i++) {
+        const sub = candidates[i];
+        s.bolts.push({
+          points: this.buildJaggedPath(target.x, target.y, sub.x, sub.y, 5),
+          color: PALETTE.violet,
+          life: 0.42,
+          maxLife: 0.42,
+          width: 2.8,
+        });
+        this.applyThunderImpact(sub.x, sub.y, radius * 0.62, damage * 0.56, false);
+      }
+    }
+
+    this.bumpUi();
+    return true;
+  }
+
+  private applyThunderImpact(
+    tx: number,
+    ty: number,
+    radius: number,
+    damage: number,
+    primary: boolean
+  ): void {
+    const s = this.state;
+
+    // Dramatic gilded-jade calligraphy lightning bolts from above & from Core
+    const skyY = ty - (primary ? 260 : 170);
+    s.bolts.push({
+      points: this.buildJaggedPath(tx + (Math.random() - 0.5) * 32, skyY, tx, ty, 6),
+      color: PALETTE.gold,
+      life: primary ? 0.52 : 0.36,
+      maxLife: primary ? 0.52 : 0.36,
+      width: primary ? 5.2 : 3.0,
+    });
+    if (primary) {
+      s.bolts.push({
+        points: this.buildJaggedPath(tx + (Math.random() - 0.5) * 24, skyY + 12, tx, ty, 5),
+        color: PALETTE.paperWhite,
+        life: 0.42,
+        maxLife: 0.42,
+        width: 2.2,
+      });
+      s.bolts.push({
+        points: this.buildJaggedPath(0, 0, tx, ty, 5),
+        color: PALETTE.celadon,
+        life: 0.44,
+        maxLife: 0.44,
+        width: 2.8,
+      });
+    }
+
+    s.ripples.push({
+      x: tx,
+      y: ty,
+      radius: 12,
+      maxRadius: radius,
+      color: primary ? PALETTE.gold : PALETTE.violet,
+      life: primary ? 0.58 : 0.42,
+      maxLife: primary ? 0.58 : 0.42,
+      style: 'thunder',
+      sides: 6,
+    });
+    this.spawnBurstParticles(tx, ty, PALETTE.gold, primary ? 18 : 9);
+    this.spawnBurstParticles(tx, ty, PALETTE.celadon, primary ? 10 : 5);
+
+    let hits = 0;
+    for (const e of s.enemies) {
+      if (e.hp <= 0) continue;
+      const dist = Math.hypot(e.x - tx, e.y - ty);
+      if (dist <= radius + e.radius) {
+        this.damageEnemy(e, damage);
+        e.vulnTimer = Math.max(e.vulnTimer, 2.8);
+        e.vulnAmp = Math.max(e.vulnAmp, 1.3);
+        const outAngle = Math.atan2(e.y, e.x);
+        const push = (e.kind === 'boss' ? 18 : 48) * (1 - e.knockbackResist * 0.65);
+        e.x += Math.cos(outAngle) * push;
+        e.y += Math.sin(outAngle) * push;
+        if (hits < 4 && s.callouts.length < 14) {
+          s.callouts.push({
+            x: e.x + (Math.random() - 0.5) * 14,
+            y: e.y - 10,
+            vy: -38,
+            text: `-${Math.round(damage)}`,
+            color: PALETTE.cinnabar,
+            life: 0.72,
+            maxLife: 0.72,
+            size: 13,
+          });
+        }
+        hits += 1;
+      }
+    }
+
+    if (primary && s.callouts.length < 14) {
+      s.callouts.push({
+        x: tx,
+        y: ty - 24,
+        vy: -28,
+        text: hits > 0 ? `天雷落阵 · 破 ${hits}` : '天雷落阵！',
+        color: PALETTE.gold,
+        life: 1.05,
+        maxLife: 1.05,
+        size: 15,
+      });
+    }
+  }
+
   continueEndless(): void {
     const s = this.state;
     if (s.phase !== 'victory') return;
     s.endless = true;
+    s.runSettled = false;
     s.phase = 'draft';
     s.draftOptions = this.generateDraftOptions();
     this.audio.playWaveClear();
+    this.bumpUi();
+  }
+
+  abandonAndSettleRun(): void {
+    const s = this.state;
+    if (s.mode !== 'play') return;
+    if (s.phase === 'victory' || s.phase === 'defeat') return;
+    s.phase = 'defeat';
+    s.projectiles = [];
+    s.bolts = [];
+    this.settleCurrentRun(false);
+    this.audio.playCoreHit();
     this.bumpUi();
   }
 
@@ -898,16 +1428,32 @@ export class AuraArrayEngine {
     const dt = clampedDt * (s.phase === 'combat' || s.mode === 'gallery' ? s.speedMultiplier : 1);
     s.time += dt;
 
-    // Visual flashes decay smoothly in all phases
+    // Visual flashes & screen shake decay smoothly in all phases
     s.coreHitFlash = Math.max(0, s.coreHitFlash - clampedDt * 2.8);
     s.coreHealFlash = Math.max(0, s.coreHealFlash - clampedDt * 2.2);
+    s.thunderFlash = Math.max(0, s.thunderFlash - clampedDt * 2.4);
+    s.screenShake = Math.max(0, s.screenShake - clampedDt * 38);
 
-    // Gentle idle rotation during Prep Phase? No, keep slots still in Prep so player can click/drag precisely,
-    // while keeping subtle spirit animations alive. Rotate actively in Combat and Gallery!
+    // Title Hub: serene rotating living cultivation array backdrop (no enemies)
+    if (s.mode === 'title') {
+      for (const ring of s.rings) {
+        const cfg = RING_CONFIGS[ring.index];
+        ring.angle = (ring.angle + cfg.baseSpeed * ring.dir * 0.48 * clampedDt + TAU) % TAU;
+      }
+      evaluateSynergies(s);
+      this.syncShieldArcs();
+      this.stepVfx(clampedDt);
+      return;
+    }
+
+    const bonuses = computeMetaBonuses(this.meta);
     const isLive = s.mode === 'gallery' || s.phase === 'combat';
 
     if (isLive) {
-      const hasteRot = 1 + (s.passives.haste_all ?? 0) * 0.08;
+      if (s.mode === 'play' && s.thunderCooldown > 0) {
+        s.thunderCooldown = Math.max(0, s.thunderCooldown - dt);
+      }
+      const hasteRot = (1 + (s.passives.haste_all ?? 0) * 0.08) * (s.mode === 'play' ? bonuses.ringSpeedMult : 1);
       for (const ring of s.rings) {
         const cfg = RING_CONFIGS[ring.index];
         ring.angle = (ring.angle + cfg.baseSpeed * ring.dir * hasteRot * dt + TAU) % TAU;
@@ -915,6 +1461,7 @@ export class AuraArrayEngine {
     }
 
     evaluateSynergies(s);
+    this.trackPeakSynergies();
     this.syncShieldArcs();
 
     // Update spirits castFlash decay
@@ -1022,14 +1569,18 @@ export class AuraArrayEngine {
 
   private stepSpirits(dt: number): void {
     const s = this.state;
+    const bonuses = s.mode === 'play' ? computeMetaBonuses(this.meta) : null;
     const dmgPassive =
-      (1 + (s.passives.crit_resonance ?? 0) * 0.18) * (1 + s.synergy.baguaDmgBonus);
+      (1 + (s.passives.crit_resonance ?? 0) * 0.18) *
+      (1 + s.synergy.baguaDmgBonus) *
+      (bonuses ? bonuses.spiritDamageMult : 1);
+    const metaHaste = bonuses ? bonuses.spiritHasteBonus : 0;
 
     for (const ring of s.rings) {
       ring.slots.forEach((sp, slotIdx) => {
         if (!sp) return;
         const def = SPIRIT_MAP[sp.defId];
-        const haste = computeSlotHaste(s, ring.index, slotIdx);
+        const haste = computeSlotHaste(s, ring.index, slotIdx) + metaHaste;
         sp.maxCooldown = (def.cooldown * getTierCooldownScale(sp.tier)) / haste;
         sp.cooldown -= dt * haste;
 
@@ -1482,6 +2033,7 @@ export class AuraArrayEngine {
 
   private stepSynergyEffects(dt: number): void {
     const s = this.state;
+    const synMetaMult = s.mode === 'play' ? computeMetaBonuses(this.meta).synergyPowerMult : 1;
 
     // 1. Decay alignment cooldowns & rays
     for (const [key, cd] of s.alignmentCooldowns.entries()) {
@@ -1515,7 +2067,7 @@ export class AuraArrayEngine {
           if (e.hp <= 0) continue;
           const dist = distancePointToSegment(e.x, e.y, link.x1, link.y1, link.x2, link.y2);
           if (dist <= e.radius + 7) {
-            this.damageEnemy(e, link.power * 0.45);
+            this.damageEnemy(e, link.power * 0.45 * synMetaMult);
             if (slowFromPassive) {
               e.slowTimer = Math.max(e.slowTimer, 1.0);
               e.slowFactor = Math.min(e.slowFactor, 0.72);
@@ -1535,7 +2087,7 @@ export class AuraArrayEngine {
       const taijiPassive = 1 + (s.passives.taiji_flux ?? 0) * 0.4;
       for (const tri of s.synergy.triads) {
         const [a, b, c] = tri.points;
-        const shieldGain = Math.round(5 * taijiPassive);
+        const shieldGain = Math.round(5 * taijiPassive * synMetaMult);
         s.coreShield = Math.min(80, s.coreShield + shieldGain);
 
         s.ripples.push({
@@ -1558,7 +2110,7 @@ export class AuraArrayEngine {
             distancePointToSegment(e.x, e.y, b.x, b.y, c.x, c.y) <= e.radius + 16 ||
             distancePointToSegment(e.x, e.y, c.x, c.y, a.x, a.y) <= e.radius + 16;
           if (inside || nearEdge) {
-            this.damageEnemy(e, tri.power);
+            this.damageEnemy(e, tri.power * synMetaMult);
           }
         }
       }
@@ -1640,7 +2192,7 @@ export class AuraArrayEngine {
           for (const e of s.enemies) {
             if (e.hp <= 0) continue;
             if (Math.hypot(e.x - pt.x, e.y - pt.y) <= 105 + e.radius) {
-              this.damageEnemy(e, q.power);
+              this.damageEnemy(e, q.power * synMetaMult);
             }
           }
         }
@@ -1808,7 +2360,8 @@ export class AuraArrayEngine {
 
     const avgScale =
       (getTierPowerScale(spIn.tier) + getTierPowerScale(spMid.tier) + getTierPowerScale(spOut.tier)) / 3;
-    const power = 32 * avgScale * s.synergy.triAmpMultiplier;
+    const synMetaMult = s.mode === 'play' ? computeMetaBonuses(this.meta).synergyPowerMult : 1;
+    const power = 32 * avgScale * s.synergy.triAmpMultiplier * synMetaMult;
 
     s.synergy.alignmentRays.push({
       angle,
@@ -1834,7 +2387,12 @@ export class AuraArrayEngine {
 
     // Unleash 能量涌泉 / 流星雨齐射 from outer aligned point
     const outerPos = getSlotPosition(s.rings[2], outerSlot);
-    const meteorCount = 5 + (s.passives.alignment_echo ?? 0) * 3;
+    const tripleEcho = s.passives.triple_echo ?? 0;
+    const meteorCount = 5 + (s.passives.alignment_echo ?? 0) * 3 + tripleEcho * 4;
+    if (tripleEcho > 0 && s.mode === 'play') {
+      s.coreHp = Math.min(s.coreMaxHp, s.coreHp + tripleEcho * 8);
+      s.coreHealFlash = Math.max(s.coreHealFlash, 0.72);
+    }
     for (let i = 0; i < meteorCount; i++) {
       const spread = (i - (meteorCount - 1) / 2) * 0.22;
       const a = angle + spread;
@@ -1977,6 +2535,39 @@ export class AuraArrayEngine {
           } else {
             this.damageEnemy(e, p.damage, srcSpirit);
             this.spawnBurstParticles(p.x, p.y, p.color, 4);
+          }
+
+          // 剑意分裂 relic: attack projectiles split homing mini celadon swords on first hit!
+          const splitStacks = s.passives.sword_split ?? 0;
+          if (splitStacks > 0 && p.sourceSpiritId !== 'synergy' && p.hitIds.size === 1) {
+            for (let k = 0; k < splitStacks; k++) {
+              const splitTarget = this.findNearestEnemy(p.x, p.y, 260, p.hitIds);
+              const splitA = splitTarget
+                ? Math.atan2(splitTarget.y - p.y, splitTarget.x - p.x)
+                : p.angle + (k === 0 ? 0.55 : -0.55);
+              const splitSpeed = 335;
+              this.spawnProjectile({
+                kind: 'sword',
+                sourceSpiritId: 'synergy',
+                sourceSpiritUid: p.sourceSpiritUid,
+                x: p.x,
+                y: p.y,
+                vx: Math.cos(splitA) * splitSpeed,
+                vy: Math.sin(splitA) * splitSpeed,
+                speed: splitSpeed,
+                damage: Math.max(8, p.damage * 0.52),
+                radius: 7,
+                color: PALETTE.celadon,
+                secondaryColor: PALETTE.gold,
+                life: 1.05,
+                pierce: 0,
+                targetId: splitTarget ? splitTarget.id : null,
+                turnRate: 5.2,
+                aoeRadius: 0,
+                angle: splitA,
+                spin: 0,
+              });
+            }
           }
 
           if (p.pierce > 0) {
@@ -2196,9 +2787,33 @@ export class AuraArrayEngine {
     if (s.mode === 'gallery') return;
 
     s.totalKills += 1;
+    if (e.kind === 'ward' || e.kind === 'boss') {
+      s.elitesSlain += 1;
+    }
     s.waveDefeatedEnemies += 1;
-    if (e.reward > 0) {
-      s.essence += e.reward;
+    let gainedEssence = e.reward;
+
+    // 击破生灵石 relic: every 5 kills spawns bonus essence!
+    const bountyStacks = s.passives.bounty_kill ?? 0;
+    if (bountyStacks > 0 && s.totalKills % 5 === 0) {
+      const bounty = bountyStacks * 2;
+      gainedEssence += bounty;
+      if (s.callouts.length < 12) {
+        s.callouts.push({
+          x: e.x,
+          y: e.y - 10,
+          vy: -30,
+          text: `+${bounty} 灵石`,
+          color: PALETTE.gold,
+          life: 0.9,
+          maxLife: 0.9,
+          size: 12,
+        });
+      }
+    }
+
+    if (gainedEssence > 0) {
+      s.essence += gainedEssence;
       this.bumpUi();
     }
   }
@@ -2206,7 +2821,35 @@ export class AuraArrayEngine {
   private damageCore(amount: number): void {
     const s = this.state;
     s.coreHitFlash = 1.0;
+    s.screenShake = Math.max(s.screenShake, 5.5);
     this.audio.playCoreHit();
+
+    // 护盾反震 relic: erupt golden shockwave blasting nearby demons back on core/shield hit!
+    const thornsStacks = s.passives.shield_thorns ?? 0;
+    if (thornsStacks > 0) {
+      const shockDmg = 34 * thornsStacks * (1 + s.wave * 0.12);
+      s.ripples.push({
+        x: 0,
+        y: 0,
+        radius: CORE_RADIUS,
+        maxRadius: 195,
+        color: PALETTE.gold,
+        life: 0.52,
+        maxLife: 0.52,
+        style: 'quadrant',
+        sides: 6,
+      });
+      for (const e of s.enemies) {
+        if (e.hp <= 0) continue;
+        const d = Math.hypot(e.x, e.y) || 1;
+        if (d <= 195 + e.radius) {
+          this.damageEnemy(e, shockDmg);
+          const push = 52 * (1 - e.knockbackResist * 0.6);
+          e.x += (e.x / d) * push;
+          e.y += (e.y / d) * push;
+        }
+      }
+    }
 
     let remain = amount;
     if (s.coreShield > 0) {
@@ -2220,6 +2863,7 @@ export class AuraArrayEngine {
 
     if (s.coreHp <= 0) {
       s.phase = 'defeat';
+      this.settleCurrentRun(false);
       this.bumpUi();
     }
   }
@@ -2229,15 +2873,21 @@ export class AuraArrayEngine {
     if (s.mode !== 'play' || s.phase !== 'combat') return;
     if (s.pendingSpawns.length > 0 || s.enemies.length > 0) return;
 
+    const bonuses = computeMetaBonuses(this.meta);
     const waveDef = getWaveDef(s.wave);
     const bonus = waveDef.clearBonus + (s.passives.essence_flow ?? 0) * 4;
     s.essence += bonus;
+    if (bonuses.waveEndHeal > 0 && s.coreHp < s.coreMaxHp) {
+      s.coreHp = Math.min(s.coreMaxHp, s.coreHp + bonuses.waveEndHeal);
+      s.coreHealFlash = Math.max(s.coreHealFlash, 0.7);
+    }
     s.coreShield = Math.round(s.coreShield * 0.5);
     s.projectiles = [];
     s.bolts = [];
 
     if (!s.endless && s.wave >= MAX_STANDARD_WAVE) {
       s.phase = 'victory';
+      this.settleCurrentRun(true);
       this.audio.playVictory();
     } else {
       s.phase = 'draft';

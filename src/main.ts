@@ -67,10 +67,22 @@ function bootstrap(): void {
     return engine.sameSlot(a, b);
   }
 
-  // Canvas pointer interactions (click-select-then-click-slot AND smooth drag-and-drop)
+  // Canvas pointer interactions (click-select-then-click-slot, smooth drag-and-drop, AND combat Thunder Strike!)
   canvas.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
+    if (engine.state.mode === 'title') return;
+
     const world = renderer.clientToWorld(ev.clientX, ev.clientY);
+
+    // Active combat skill: click anywhere on the battlefield when charged to call down 阵眼天雷!
+    if (engine.state.mode === 'play' && engine.state.phase === 'combat') {
+      if (engine.canCastThunderStrike()) {
+        engine.castThunderStrike(world.x, world.y);
+        hud.sync();
+        return;
+      }
+    }
+
     const hit = renderer.hitTestRingSlot(engine.state, world.x, world.y);
     if (!hit) {
       if (engine.state.selectedSlot) {
@@ -97,6 +109,7 @@ function bootstrap(): void {
   });
 
   window.addEventListener('pointermove', (ev) => {
+    if (engine.state.mode === 'title') return;
     const world = renderer.clientToWorld(ev.clientX, ev.clientY);
     const hit = renderer.hitTestRingSlot(engine.state, world.x, world.y);
 
@@ -113,11 +126,15 @@ function bootstrap(): void {
         engine.state.hoveredSlot = hit;
         hud.syncInspectorOnly();
       }
-      canvas.style.cursor = hit
-        ? engine.canEditFormation()
-          ? 'grab'
-          : 'pointer'
-        : 'default';
+      if (engine.state.mode === 'play' && engine.state.phase === 'combat' && engine.canCastThunderStrike()) {
+        canvas.style.cursor = 'crosshair';
+      } else {
+        canvas.style.cursor = hit
+          ? engine.canEditFormation()
+            ? 'grab'
+            : 'pointer'
+          : 'default';
+      }
     }
   });
 
@@ -170,13 +187,20 @@ function bootstrap(): void {
   // Keyboard shortcuts
   window.addEventListener('keydown', (ev) => {
     if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) return;
+    if (engine.state.mode === 'title') return;
     if (ev.code === 'Space') {
       ev.preventDefault();
       if (engine.state.mode === 'play' && engine.state.phase === 'prep') {
         engine.startWave();
+      } else if (engine.state.mode === 'play' && engine.state.phase === 'combat') {
+        engine.castThunderStrike();
       } else {
         engine.togglePause();
       }
+      hud.sync();
+    } else if (ev.key === 'p' || ev.key === 'P') {
+      engine.togglePause();
+      hud.sync();
     } else if (ev.key === '1') {
       if (engine.state.speedMultiplier !== 1) engine.toggleSpeed();
     } else if (ev.key === '2') {

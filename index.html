@@ -13,12 +13,13 @@
   <body>
     <div id="app" class="app-shell">
       <!-- Top Bar -->
-      <header class="top-bar">
+      <header class="top-bar" id="top-bar">
         <div class="top-left">
+          <button type="button" class="icon-btn btn-home" id="btn-home" title="返回首页大厅">首页</button>
           <div class="brand-group">
             <span class="brand-seal" aria-hidden="true">阵</span>
             <span class="brand-title">器灵布阵</span>
-            <span class="brand-version" id="app-version-badge">v0.2.1</span>
+            <span class="brand-version" id="app-version-badge">v0.3.0</span>
           </div>
           <div class="mode-switch" role="tablist" aria-label="玩法模式">
             <button type="button" class="mode-btn is-active" id="btn-mode-play">实战演阵</button>
@@ -49,7 +50,7 @@
 
         <div class="top-right">
           <button type="button" class="icon-btn" id="btn-speed" title="切换演阵倍速 (快捷键 1/2)">1×</button>
-          <button type="button" class="icon-btn" id="btn-pause" title="暂停或继续 (快捷键 Space)">暂停</button>
+          <button type="button" class="icon-btn" id="btn-pause" title="暂停或继续 (快捷键 P)">暂停</button>
           <button type="button" class="icon-btn" id="btn-mute" title="开关音效 (快捷键 M)">清音</button>
           <button type="button" class="icon-btn btn-accent-gold" id="btn-export" title="导出当前阵图高清宣纸海报 PNG">导出海报</button>
           <button type="button" class="icon-btn" id="btn-tutorial" title="重播新手布阵引导">引导</button>
@@ -63,7 +64,7 @@
         <canvas id="game-canvas" class="game-canvas"></canvas>
 
         <!-- Left Floating Panel: Ring Controls + Synergies + Passives -->
-        <aside class="side-panel side-left">
+        <aside class="side-panel side-left" id="side-left">
           <section class="paper-card">
             <div class="card-heading">
               <span>三环转向</span>
@@ -89,7 +90,7 @@
         </aside>
 
         <!-- Right Floating Panel: Spirit Inspector -->
-        <aside class="side-panel side-right">
+        <aside class="side-panel side-right" id="side-right">
           <section class="paper-card inspector-card is-hidden" id="inspector-card"></section>
         </aside>
       </main>
@@ -134,6 +135,9 @@
           <button type="button" class="primary-cta cta-compact" id="btn-gallery-export">导出阵图 PNG</button>
         </div>
       </footer>
+
+      <!-- Atmospheric Xuan-Paper Title Hub -->
+      <section class="title-hub is-hidden" id="title-hub" aria-label="器灵布阵首页大厅"></section>
 
       <!-- Full-Screen Interactive Tutorial Overlay -->
       <div class="tutorial-overlay is-hidden" id="tutorial-overlay" aria-live="polite"></div>

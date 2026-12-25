@@ -19,7 +19,7 @@ export type SpiritId =
 export type RingIndex = 0 | 1 | 2;
 export type RingDirection = 1 | -1;
 
-export type GameMode = 'play' | 'gallery';
+export type GameMode = 'title' | 'play' | 'gallery';
 export type GamePhase = 'prep' | 'combat' | 'draft' | 'victory' | 'defeat';
 
 export type EnemyKind = 'wisp' | 'spear' | 'ward' | 'boss';
@@ -46,7 +46,12 @@ export type PassiveId =
   | 'essence_flow'
   | 'taiji_flux'
   | 'frost_bite'
-  | 'crit_resonance';
+  | 'crit_resonance'
+  | 'sword_split'
+  | 'triple_echo'
+  | 'bounty_kill'
+  | 'thunder_chain'
+  | 'shield_thorns';
 
 export interface SpiritVisualSpec {
   primary: string;
@@ -313,7 +318,8 @@ export interface RippleEffect {
     | 'quadrant'
     | 'merge'
     | 'boss'
-    | 'shatter';
+    | 'shatter'
+    | 'thunder';
   sides?: number;
 }
 
@@ -378,8 +384,20 @@ export interface FloatingCallout {
 export interface ShopOffer {
   id: string;
   defId: SpiritId;
+  tier: SpiritTier;
   cost: number;
   purchased: boolean;
+}
+
+export interface RunSummary {
+  victory: boolean;
+  waveReached: number;
+  wavesCleared: number;
+  totalKills: number;
+  elitesSlain: number;
+  peakSynergies: number;
+  daoEarned: number;
+  isNewRecord: boolean;
 }
 
 export interface PassiveDef {
@@ -464,10 +482,22 @@ export interface GameState {
   essence: number;
   rerollCost: number;
   totalKills: number;
+  elitesSlain: number;
+  peakSynergies: number;
   totalAlignments: number;
   totalMerges: number;
   time: number;
   waveElapsed: number;
+
+  // Active combat ability: 阵眼天雷
+  thunderCooldown: number;
+  thunderMaxCooldown: number;
+  thunderFlash: number;
+  screenShake: number;
+
+  // End-of-run settlement
+  runSettled: boolean;
+  lastRunSummary: RunSummary | null;
 
   rings: [RingState, RingState, RingState];
   bench: Array<SpiritInstance | null>;

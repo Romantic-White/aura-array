@@ -150,8 +150,11 @@ export class CanvasRenderer {
     const backdrop = getInkWashBackdrop(this.cssWidth, this.cssHeight);
     ctx.drawImage(backdrop, 0, 0, this.cssWidth, this.cssHeight);
 
-    // 2. Transform into centered world space
-    ctx.translate(this.centerX, this.centerY);
+    // 2. Transform into centered world space (with subtle micro-shake on Thunder Strike / hits)
+    const shakeMag = state.screenShake > 0.1 ? state.screenShake : 0;
+    const shakeX = shakeMag > 0 ? (Math.random() - 0.5) * 2 * shakeMag : 0;
+    const shakeY = shakeMag > 0 ? (Math.random() - 0.5) * 2 * shakeMag : 0;
+    ctx.translate(this.centerX + shakeX, this.centerY + shakeY);
     ctx.scale(this.worldScale, this.worldScale);
 
     // 3. Watercolor ink-wash splatters on Xuan paper (fading below geometry)
@@ -378,7 +381,7 @@ export class CanvasRenderer {
   }
 
   private drawOrbitalRings(ctx: CanvasRenderingContext2D, state: GameState): void {
-    const isLive = state.mode === 'gallery' || state.phase === 'combat';
+    const isLive = state.mode === 'gallery' || state.mode === 'title' || state.phase === 'combat';
 
     for (let i = 0; i < 3; i++) {
       const ring = state.rings[i as RingIndex];
@@ -715,8 +718,26 @@ export class CanvasRenderer {
       ctx.save();
       ctx.translate(r.x, r.y);
       ctx.strokeStyle = r.color;
-      ctx.globalAlpha = alpha * 0.78;
-      ctx.lineWidth = r.style === 'shatter' || r.style === 'quadrant' ? 2.6 : r.style === 'frost' ? 2.2 : 1.9;
+      ctx.globalAlpha = alpha * (r.style === 'thunder' ? 0.92 : 0.78);
+      ctx.lineWidth =
+        r.style === 'thunder'
+          ? 3.8
+          : r.style === 'shatter' || r.style === 'quadrant'
+            ? 2.6
+            : r.style === 'frost'
+              ? 2.2
+              : 1.9;
+
+      if (r.style === 'thunder') {
+        const g = ctx.createRadialGradient(0, 0, 2, 0, 0, Math.max(8, r.radius));
+        g.addColorStop(0, `rgba(255, 250, 232, ${(alpha * 0.45).toFixed(3)})`);
+        g.addColorStop(0.55, `rgba(197, 144, 50, ${(alpha * 0.24).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(60, 148, 135, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(8, r.radius), 0, TAU);
+        ctx.fill();
+      }
 
       if (r.sides && r.sides >= 3) {
         ctx.rotate(state.time * (r.style === 'quadrant' ? 0.35 : 0.7));
@@ -923,6 +944,38 @@ export class CanvasRenderer {
       ctx.stroke();
     }
 
+    // Active 「阵眼天雷」 golden charge ring around Core during Combat!
+    if (state.mode === 'play' && state.phase === 'combat') {
+      const chargeRatio =
+        state.thunderMaxCooldown > 0.01
+          ? Math.max(0, Math.min(1, 1 - state.thunderCooldown / state.thunderMaxCooldown))
+          : 1;
+      const isReady = state.thunderCooldown <= 0.01;
+      const arcR = CORE_RADIUS + 8.5;
+
+      if (isReady) {
+        const pulse = 0.55 + Math.sin(state.time * 6.5) * 0.35;
+        ctx.strokeStyle = `rgba(232, 168, 56, ${(0.35 + pulse * 0.45).toFixed(3)})`;
+        ctx.lineWidth = 6.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, arcR, 0, TAU);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = 'rgba(197, 144, 50, 0.16)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, arcR, 0, TAU);
+      ctx.stroke();
+
+      ctx.strokeStyle = isReady ? '#e8a838' : '#c59032';
+      ctx.lineWidth = isReady ? 3.2 : 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, arcR, -Math.PI / 2, -Math.PI / 2 + chargeRatio * TAU);
+      ctx.stroke();
+    }
+
     // Center calligraphy glyph & HP readout
     ctx.fillStyle = PALETTE.ink;
     ctx.font = '700 15px "Noto Serif SC", "Songti SC", serif';
@@ -933,11 +986,13 @@ export class CanvasRenderer {
     ctx.fillStyle = PALETTE.inkSoft;
     ctx.font = '600 10px "Georgia", serif';
     const hpText =
-      state.mode === 'gallery'
-        ? '观阵'
-        : state.coreShield > 0
-          ? `${Math.ceil(state.coreHp)}+${Math.ceil(state.coreShield)}`
-          : `${Math.ceil(state.coreHp)}`;
+      state.mode === 'title'
+        ? '仙阵'
+        : state.mode === 'gallery'
+          ? '观阵'
+          : state.coreShield > 0
+            ? `${Math.ceil(state.coreHp)}+${Math.ceil(state.coreShield)}`
+            : `${Math.ceil(state.coreHp)}`;
     ctx.fillText(hpText, 0, 13);
 
     ctx.restore();
