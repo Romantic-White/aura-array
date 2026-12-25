@@ -1,3 +1,4 @@
+import { GALLERY_PRESETS } from '../data/gallery.ts';
 import { META_UPGRADES } from '../data/metaUpgrades.ts';
 import { SPIRIT_MAP } from '../data/spirits.ts';
 import type { SpiritId } from '../types/game.ts';
@@ -12,7 +13,12 @@ import {
   saveMetaProfile,
   type MetaProfile,
 } from './meta.ts';
-import { loadWishlist, saveWishlist } from './wishlist.ts';
+import {
+  loadFollowedPresets,
+  loadWishlist,
+  saveFollowedPresets,
+  saveWishlist,
+} from './wishlist.ts';
 
 export const SAVE_APP_ID = 'aura-array' as const;
 export const SAVE_SCHEMA_VERSION = 1 as const;
@@ -22,6 +28,7 @@ export const STORAGE_KEYS = {
   meta: 'aura_array_meta_v1',
   leaderboard: 'aura_array_leaderboard_v1',
   wishlist: 'aura_array_wishlist_v1',
+  followedPresets: 'aura_array_followed_presets_v1',
   tutorialDone: 'aura_array_tutorial_done_v1',
 } as const;
 
@@ -29,6 +36,7 @@ export interface SaveDataPayload {
   meta: MetaProfile;
   leaderboard: LeaderboardRunEntry[];
   wishlist: SpiritId[];
+  followedPresets: string[];
   tutorialDone: boolean;
 }
 
@@ -163,6 +171,7 @@ export function readCurrentSavePayload(): SaveDataPayload {
     meta: loadMetaProfile(),
     leaderboard: loadLeaderboard(),
     wishlist: loadWishlist(),
+    followedPresets: loadFollowedPresets(),
     tutorialDone: readTutorialDoneFlag(),
   };
 }
@@ -308,6 +317,20 @@ function sanitizeWishlist(raw: unknown): SpiritId[] | null {
   return out;
 }
 
+function sanitizeFollowedPresets(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const validIds = new Set(GALLERY_PRESETS.map((p) => p.id));
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of raw) {
+    if (typeof id === 'string' && validIds.has(id) && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
 /**
  * Parses and strictly validates either a single-line `AURA1:...` save code
  * or an exported `.json` save file. Never mutates localStorage.
@@ -418,6 +441,7 @@ export function parseSaveInput(rawInput: string): SaveParseResult {
   const meta = sanitizeMeta(rawData.meta);
   const leaderboard = sanitizeLeaderboard(rawData.leaderboard);
   const wishlist = sanitizeWishlist(rawData.wishlist);
+  const followedPresets = sanitizeFollowedPresets(rawData.followedPresets);
   if (!meta || !leaderboard || !wishlist || typeof rawData.tutorialDone !== 'boolean') {
     return {
       ok: false,
@@ -430,6 +454,7 @@ export function parseSaveInput(rawInput: string): SaveParseResult {
     meta,
     leaderboard,
     wishlist,
+    followedPresets,
     tutorialDone: rawData.tutorialDone,
   };
 
@@ -456,7 +481,7 @@ export function parseSaveInput(rawInput: string): SaveParseResult {
  * Overwrites all 4 localStorage keys atomically with the validated envelope.
  */
 export function applySaveEnvelope(envelope: SaveEnvelope): void {
-  const { meta, leaderboard, wishlist, tutorialDone } = envelope.data;
+  const { meta, leaderboard, wishlist, followedPresets, tutorialDone } = envelope.data;
   saveMetaProfile(meta);
   try {
     window.localStorage.setItem(STORAGE_KEYS.leaderboard, JSON.stringify(leaderboard));
@@ -464,6 +489,7 @@ export function applySaveEnvelope(envelope: SaveEnvelope): void {
     // Ignore restricted storage failures
   }
   saveWishlist(wishlist);
+  saveFollowedPresets(followedPresets ?? []);
   try {
     if (tutorialDone) {
       window.localStorage.setItem(STORAGE_KEYS.tutorialDone, '1');

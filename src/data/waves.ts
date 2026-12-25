@@ -509,6 +509,13 @@ export const PASSIVE_DEFS: Record<PassiveId, PassiveDef> = {
     accent: PALETTE.jade,
     maxStacks: 3,
   },
+  shop_expand: {
+    id: 'shop_expand',
+    name: '聚宝扩摊',
+    description: '本局商坊招募槽位 {+1}（上限 {6} 格），且立刻赠 {+3} [灵石]。',
+    accent: PALETTE.gold,
+    maxStacks: 2,
+  },
 
   // ==================== 5 项无限叠加 · 无极阵道秘印 ====================
   endless_power: {

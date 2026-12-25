@@ -30,6 +30,7 @@ export interface ComputedMetaBonuses {
   thunderDamageMult: number;
   shopTier2Chance: number;
   shopRerollDiscount: number;
+  shopSlotsBonus: number;
   openingRelicLevel: number;
 }
 
@@ -51,6 +52,7 @@ function createEmptyUpgrades(): Record<MetaUpgradeId, number> {
     synergy_mastery: 0,
     thunder_attune: 0,
     fortune_shop: 0,
+    shop_slots: 0,
     opening_relic: 0,
   };
 }
@@ -120,6 +122,7 @@ export function computeMetaBonuses(profile: MetaProfile): ComputedMetaBonuses {
     thunderDamageMult: 1 + thunderLv * 0.24,
     shopTier2Chance: shopLv * 0.1,
     shopRerollDiscount: shopLv >= 1 ? 1 : 0,
+    shopSlotsBonus: Math.max(0, Math.min(3, u.shop_slots ?? 0)),
     openingRelicLevel: u.opening_relic ?? 0,
   };
 }

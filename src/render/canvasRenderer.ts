@@ -1,3 +1,4 @@
+import { GALLERY_PRESETS } from '../data/gallery.ts';
 import { CORE_RADIUS, PALETTE, TIER_NUMERALS, WORLD_RADIUS } from '../data/palette.ts';
 import { SPIRIT_MAP } from '../data/spirits.ts';
 import {
@@ -7,6 +8,7 @@ import {
   getRingRadius,
   getSlotPosition,
 } from '../sim/synergy.ts';
+import { loadFollowedPresets } from '../storage/wishlist.ts';
 import type {
   BossArchetype,
   EnemyEntity,
@@ -16,6 +18,7 @@ import type {
   ProjectileEntity,
   RingIndex,
   SlotRef,
+  SpiritId,
   SpiritInstance,
 } from '../types/game.ts';
 import { getInkWashBackdrop } from './paperTexture.ts';
@@ -26,6 +29,22 @@ export interface DragVisualState {
   from: SlotRef;
   worldX: number;
   worldY: number;
+}
+
+export interface PlacementGuideState {
+  followedPresetIds: string[];
+  activeDefId: SpiritId | null;
+  dragPos?: { x: number; y: number } | null;
+}
+
+let sharedPlacementGuide: PlacementGuideState | null = null;
+
+export function setPlacementGuide(guide: PlacementGuideState): void {
+  sharedPlacementGuide = {
+    followedPresetIds: [...guide.followedPresetIds],
+    activeDefId: guide.activeDefId,
+    dragPos: guide.dragPos ?? null,
+  };
 }
 
 const BAGUA_TRIGRAMS = ['☰', '☱', '☲', '☳', '☴', '☵', '☶', '☷'] as const;
@@ -43,6 +62,30 @@ const EARTHLY_BRANCHES = [
   '戌',
   '亥',
 ] as const;
+
+type FormationGradeKey = 'ren' | 'di' | 'tian' | 'xian';
+
+const GRADE_META: Record<FormationGradeKey, { char: string; label: string; color: string }> = {
+  ren: { char: '人', label: '人阵', color: '#4e6e62' },
+  di: { char: '地', label: '地阵', color: '#2d8a7b' },
+  tian: { char: '天', label: '天阵', color: '#4b63a8' },
+  xian: { char: '仙', label: '仙阵', color: '#c94a38' },
+};
+
+function resolvePresetGrade(item: {
+  grade?: FormationGradeKey;
+  requiredCount?: number;
+  placements?: readonly unknown[];
+}): FormationGradeKey {
+  if (item.grade === 'ren' || item.grade === 'di' || item.grade === 'tian' || item.grade === 'xian') {
+    return item.grade;
+  }
+  const n = item.requiredCount ?? item.placements?.length ?? 0;
+  if (n <= 3) return 'ren';
+  if (n <= 5) return 'di';
+  if (n <= 11) return 'tian';
+  return 'xian';
+}
 
 function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
@@ -580,6 +623,10 @@ export class CanvasRenderer {
     this.resize();
   }
 
+  setPlacementGuide(guide: PlacementGuideState): void {
+    setPlacementGuide(guide);
+  }
+
   private recomputeProjection(): void {
     if (this.layoutMode === 'play' && this.cssWidth >= 900) {
       const leftReserve = this.cssWidth >= 1160 ? 238 : 210;
@@ -700,6 +747,9 @@ export class CanvasRenderer {
     // 5. Concentric orbital rings & spirit motion ribbon trails
     this.drawOrbitalRings(ctx, state);
 
+    // 5b. Signature Immortal Formation battlefield auras (persistent while required core spirits stay placed)
+    this.drawImmortalFormationAuras(ctx, state);
+
     // 6. All geometric synergy polygons, hexagram, quadrants, triads, tethers & cross-ring intersections
     this.drawSynergies(ctx, state);
     this.drawIntersections(ctx, state);
@@ -721,9 +771,11 @@ export class CanvasRenderer {
     this.drawPhoenixOrbiters(ctx, state);
     this.drawSelectedRangePreview(ctx, state);
 
-    // 11. Orbital slots, live synergy placement hints, hover preview links & luminous Spirit Artifacts
+    // 11. Orbital slots, followed-preset blueprint ghosts, live synergy hints, hover preview & Spirit Artifacts
     this.drawHoverPlacementPreview(ctx, state, dragVisual);
+    this.drawFollowedBlueprintGhosts(ctx, state);
     this.drawOrbitalSlots(ctx, state, dragVisual);
+    this.drawFollowedActivePlacementGuide(ctx, state, dragVisual);
 
     // 12. Stylized Ink Demons (水墨妖潮)
     for (const enemy of state.enemies) {
@@ -1009,6 +1061,434 @@ export class CanvasRenderer {
           ctx.restore();
         });
       }
+    }
+  }
+
+  /**
+   * Renders bespoke Xuan-paper celestial array auras for every active Immortal Formation
+   * (`state.synergy.immortalFormations`). Stays solid when extra spirits are added and
+   * vanishes cleanly if any required spirit is removed.
+   */
+  private drawImmortalFormationAuras(ctx: CanvasRenderingContext2D, state: GameState): void {
+    const immortals = state.synergy.immortalFormations;
+    if (!immortals || immortals.length === 0) return;
+
+    const t = state.time;
+    const outerR = WORLD_RADIUS * 0.84;
+    const midR = getRingRadius(1);
+    const outRingR = getRingRadius(2);
+
+    for (const imm of immortals) {
+      const pulse = 0.72 + Math.sin(t * 2.6) * 0.22;
+      const grade = resolvePresetGrade(imm as { grade?: FormationGradeKey; requiredCount?: number });
+      ctx.save();
+
+      if (grade === 'ren') {
+        // 人阵（2~3子）：轻盈局部连线脉冲与淡雅小符印（不抢主视觉，方便多人阵同亮）
+        const preset = GALLERY_PRESETS.find((p) => p.id === imm.presetId);
+        const col = imm.accentColor || GRADE_META.ren.color;
+        if (preset && preset.placements.length >= 2) {
+          const pts = preset.placements.map((pl) => getSlotPosition(state.rings[pl.ring], pl.slot));
+          ctx.strokeStyle = hexToRgba(col, 0.36 * pulse);
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+          if (pts.length >= 3) ctx.closePath();
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          for (const p of pts) {
+            ctx.strokeStyle = hexToRgba(col, 0.5 * pulse);
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 26 + pulse * 2.5, 0, TAU);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+        continue;
+      }
+
+      if (grade === 'di') {
+        // 地阵（4子）：中幅流动阵纹光弧 + 四角翡翠灵珠
+        const col = imm.accentColor || GRADE_META.di.color;
+        ctx.rotate(t * 0.16);
+        const diR = midR + 18;
+        ctx.strokeStyle = hexToRgba(col, 0.34 * pulse);
+        ctx.lineWidth = 3.2;
+        ctx.setLineDash([22, 14]);
+        ctx.beginPath();
+        ctx.arc(0, 0, diR, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.strokeStyle = hexToRgba(PALETTE.gold, 0.32 * pulse);
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, diR - 7, 0, TAU);
+        ctx.stroke();
+
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * TAU;
+          ctx.fillStyle = col;
+          ctx.globalAlpha = 0.72 * pulse;
+          ctx.beginPath();
+          ctx.arc(Math.cos(a) * diR, Math.sin(a) * diR, 3.6, 0, TAU);
+          ctx.fill();
+        }
+        ctx.restore();
+        continue;
+      }
+
+      // 天阵（9~11子）与 仙阵（12~18子）：专属星轨结界 / 终极乾坤光环
+      switch (imm.presetId) {
+        case 'prism_sword_rain': {
+          // 寒晶八角星阵：旋转八棱霜星与折射分光射线
+          ctx.rotate(t * 0.14);
+          ctx.strokeStyle = `rgba(63, 127, 181, ${(0.34 * pulse).toFixed(3)})`;
+          ctx.fillStyle = `rgba(168, 214, 240, ${(0.075 * pulse).toFixed(3)})`;
+          ctx.lineWidth = 2.2;
+          for (let offset = 0; offset < 2; offset++) {
+            ctx.beginPath();
+            for (let i = 0; i < 4; i++) {
+              const a = (i / 4) * TAU + (offset * Math.PI) / 4;
+              const px = Math.cos(a) * outerR;
+              const py = Math.sin(a) * outerR;
+              if (i === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+          // 8 crystalline refraction beams
+          ctx.strokeStyle = `rgba(168, 214, 240, ${(0.45 * pulse).toFixed(3)})`;
+          ctx.lineWidth = 1.3;
+          ctx.setLineDash([10, 8]);
+          for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * TAU;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * (CORE_RADIUS + 18), Math.sin(a) * (CORE_RADIUS + 18));
+            ctx.lineTo(Math.cos(a) * outerR, Math.sin(a) * outerR);
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+          break;
+        }
+
+        case 'phoenix_mirror_taiji': {
+          // 赤金双凰光翼：中/外环间对称展翼朱金光弧
+          ctx.rotate(-t * 0.22);
+          const wingR = (midR + outRingR) * 0.5;
+          for (let side = 0; side < 2; side++) {
+            ctx.save();
+            ctx.rotate(side * Math.PI);
+            ctx.strokeStyle = `rgba(212, 72, 47, ${(0.38 * pulse).toFixed(3)})`;
+            ctx.lineWidth = 7;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.arc(0, 0, wingR, -0.78, 0.78);
+            ctx.stroke();
+
+            ctx.strokeStyle = `rgba(242, 184, 75, ${(0.72 * pulse).toFixed(3)})`;
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.arc(0, 0, wingR + 7, -0.64, 0.64);
+            ctx.stroke();
+
+            // Feather plumes at wing tips
+            for (const tipA of [-0.72, 0, 0.72]) {
+              const fx = Math.cos(tipA) * (wingR + 12);
+              const fy = Math.sin(tipA) * (wingR + 12);
+              ctx.fillStyle = PALETTE.gold;
+              ctx.beginPath();
+              ctx.arc(fx, fy, 3.6, 0, TAU);
+              ctx.fill();
+            }
+            ctx.restore();
+          }
+          break;
+        }
+
+        case 'quadrant_frost_thunder': {
+          // 紫雷四象结界：旋转靛紫霜青双层方阵符印 + 雷角星芒
+          ctx.rotate(t * 0.12);
+          const sqR = outerR * 0.92;
+          ctx.strokeStyle = `rgba(122, 87, 163, ${(0.42 * pulse).toFixed(3)})`;
+          ctx.fillStyle = `rgba(70, 119, 168, ${(0.06 * pulse).toFixed(3)})`;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          for (let i = 0; i < 4; i++) {
+            const a = (i / 4) * TAU + Math.PI / 4;
+            const px = Math.cos(a) * sqR;
+            const py = Math.sin(a) * sqR;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(70, 119, 168, ${(0.38 * pulse).toFixed(3)})`;
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([8, 6]);
+          ctx.beginPath();
+          ctx.arc(0, 0, sqR * 0.78, 0, TAU);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          for (let i = 0; i < 4; i++) {
+            const a = (i / 4) * TAU + Math.PI / 4;
+            const px = Math.cos(a) * sqR;
+            const py = Math.sin(a) * sqR;
+            ctx.fillStyle = PALETTE.violet;
+            ctx.beginPath();
+            ctx.arc(px, py, 5.2, 0, TAU);
+            ctx.fill();
+            ctx.fillStyle = '#fffdf8';
+            ctx.beginPath();
+            ctx.arc(px, py, 2.2, 0, TAU);
+            ctx.fill();
+          }
+          break;
+        }
+
+        case 'hexagram_sword': {
+          // 碧青六芒剑阵：六芒星轨 + 外缘 6 柄巡航剑影
+          ctx.rotate(t * 0.16);
+          ctx.strokeStyle = `rgba(60, 148, 135, ${(0.38 * pulse).toFixed(3)})`;
+          ctx.lineWidth = 2.0;
+          for (let offset = 0; offset < 2; offset++) {
+            ctx.beginPath();
+            for (let i = 0; i < 3; i++) {
+              const a = (i / 3) * TAU + (offset * Math.PI) / 3;
+              const px = Math.cos(a) * outerR;
+              const py = Math.sin(a) * outerR;
+              if (i === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.stroke();
+          }
+          // 6 gliding miniature celadon swords along perimeter
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * TAU + t * 0.45;
+            ctx.save();
+            ctx.translate(Math.cos(a) * (outerR - 6), Math.sin(a) * (outerR - 6));
+            ctx.rotate(a + Math.PI / 2);
+            ctx.fillStyle = `rgba(60, 148, 135, ${(0.68 * pulse).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.moveTo(11, 0);
+            ctx.lineTo(-4, 3.2);
+            ctx.lineTo(-7, 0);
+            ctx.lineTo(-4, -3.2);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+          break;
+        }
+
+        case 'taiji_flame': {
+          // 鎏金太极鱼轮：宽幅淡墨金鱼纹 + 朱砂流火外环
+          ctx.rotate(t * 0.14);
+          const wheelR = outerR * 0.88;
+          ctx.strokeStyle = `rgba(201, 74, 56, ${(0.36 * pulse).toFixed(3)})`;
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, wheelR, 0, TAU);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(197, 144, 50, ${(0.44 * pulse).toFixed(3)})`;
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.arc(0, -wheelR * 0.5, wheelR * 0.5, -Math.PI / 2, Math.PI / 2);
+          ctx.arc(0, wheelR * 0.5, wheelR * 0.5, -Math.PI / 2, Math.PI / 2, true);
+          ctx.stroke();
+
+          for (let i = 0; i < 12; i++) {
+            const a = (i / 12) * TAU;
+            ctx.fillStyle = i % 2 === 0 ? PALETTE.cinnabar : PALETTE.gold;
+            ctx.globalAlpha = 0.55 * pulse;
+            ctx.beginPath();
+            ctx.arc(Math.cos(a) * (wheelR + 5), Math.sin(a) * (wheelR + 5), 2.5, 0, TAU);
+            ctx.fill();
+          }
+          break;
+        }
+
+        case 'fountain_meteor': {
+          // 朱砂炽星轨迹：三条交错鎏金朱砂彗星椭圆轨
+          for (let k = 0; k < 3; k++) {
+            ctx.save();
+            ctx.rotate((k / 3) * Math.PI + t * 0.08);
+            ctx.strokeStyle = k % 2 === 0
+              ? `rgba(201, 74, 56, ${(0.32 * pulse).toFixed(3)})`
+              : `rgba(197, 144, 50, ${(0.38 * pulse).toFixed(3)})`;
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, outerR * 0.96, outerR * 0.42, 0, 0, TAU);
+            ctx.stroke();
+
+            const starA = t * (1.2 + k * 0.25) + k * 2.1;
+            const sx = Math.cos(starA) * outerR * 0.96;
+            const sy = Math.sin(starA) * outerR * 0.42;
+            ctx.fillStyle = PALETTE.gold;
+            ctx.beginPath();
+            ctx.arc(sx, sy, 4.2, 0, TAU);
+            ctx.fill();
+            ctx.restore();
+          }
+          break;
+        }
+
+        case 'flame_opposition': {
+          // 赤金八方火网：炙热八边形赤金星芒火网
+          ctx.rotate(-t * 0.1);
+          ctx.strokeStyle = `rgba(207, 87, 44, ${(0.42 * pulse).toFixed(3)})`;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * TAU;
+            const px = Math.cos(a) * outerR;
+            const py = Math.sin(a) * outerR;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(197, 144, 50, ${(0.28 * pulse).toFixed(3)})`;
+          ctx.lineWidth = 1.4;
+          for (let i = 0; i < 4; i++) {
+            const a = (i / 8) * TAU;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * outerR, Math.sin(a) * outerR);
+            ctx.lineTo(Math.cos(a + Math.PI) * outerR, Math.sin(a + Math.PI) * outerR);
+            ctx.stroke();
+          }
+          break;
+        }
+
+        case 'grand_complete': {
+          // 八卦周天乾坤纹：双层旋转金碧朱红大乾坤阵轮
+          ctx.rotate(t * 0.12);
+          ctx.strokeStyle = `rgba(197, 144, 50, ${(0.52 * pulse).toFixed(3)})`;
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, outerR + 6, 0, TAU);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(201, 74, 56, ${(0.36 * pulse).toFixed(3)})`;
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([14, 7]);
+          ctx.beginPath();
+          ctx.arc(0, 0, outerR - 4, 0, TAU);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * TAU;
+            const px = Math.cos(a) * (outerR + 6);
+            const py = Math.sin(a) * (outerR + 6);
+            ctx.fillStyle = i % 2 === 0 ? PALETTE.gold : PALETTE.cinnabar;
+            ctx.beginPath();
+            ctx.moveTo(px, py - 5);
+            ctx.lineTo(px + 4, py);
+            ctx.lineTo(px, py + 5);
+            ctx.lineTo(px - 4, py);
+            ctx.closePath();
+            ctx.fill();
+          }
+          break;
+        }
+
+        default: {
+          if (grade === 'tian') {
+            // 天阵通用：醒目三环星轨结界
+            const col = imm.accentColor || GRADE_META.tian.color;
+            ctx.rotate(-t * 0.13);
+            ctx.strokeStyle = hexToRgba(col, 0.4 * pulse);
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.arc(0, 0, outerR * 0.94, 0, TAU);
+            ctx.stroke();
+
+            ctx.strokeStyle = hexToRgba(PALETTE.gold, 0.42 * pulse);
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([12, 8]);
+            ctx.beginPath();
+            ctx.arc(0, 0, (midR + outRingR) * 0.5, 0, TAU);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            for (let i = 0; i < 6; i++) {
+              const a = (i / 6) * TAU;
+              ctx.fillStyle = i % 2 === 0 ? col : PALETTE.gold;
+              ctx.globalAlpha = 0.7 * pulse;
+              ctx.beginPath();
+              ctx.arc(Math.cos(a) * outerR * 0.94, Math.sin(a) * outerR * 0.94, 3.8, 0, TAU);
+              ctx.fill();
+            }
+          } else {
+            // 仙阵通用：鎏金朱砂乾坤终极光环
+            ctx.rotate(t * 0.12);
+            ctx.strokeStyle = hexToRgba(imm.accentColor || PALETTE.cinnabar, 0.48 * pulse);
+            ctx.lineWidth = 3.2;
+            ctx.beginPath();
+            ctx.arc(0, 0, outerR + 4, 0, TAU);
+            ctx.stroke();
+
+            ctx.strokeStyle = hexToRgba(PALETTE.gold, 0.5 * pulse);
+            ctx.lineWidth = 1.8;
+            ctx.setLineDash([12, 6]);
+            ctx.beginPath();
+            ctx.arc(0, 0, outerR - 5, 0, TAU);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          break;
+        }
+      }
+
+      ctx.restore();
+    }
+
+    // Subtle poetic active Formation watermark seal inside lower astrolabe rim (highest grade first!)
+    if (state.mode === 'play') {
+      const rankWeight: Record<FormationGradeKey, number> = { xian: 4, tian: 3, di: 2, ren: 1 };
+      const sorted = [...immortals].sort(
+        (a, b) =>
+          rankWeight[resolvePresetGrade(b as { grade?: FormationGradeKey; requiredCount?: number })] -
+          rankWeight[resolvePresetGrade(a as { grade?: FormationGradeKey; requiredCount?: number })]
+      );
+      const lead = sorted[0];
+      const leadGrade = resolvePresetGrade(lead as { grade?: FormationGradeKey; requiredCount?: number });
+      const gradeLabel = GRADE_META[leadGrade].label;
+      const badgeText =
+        sorted.length > 1
+          ? `✦ 已启${gradeLabel} · ${lead.shortName} 等 ${sorted.length} 阵叠加`
+          : `✦ 已启${gradeLabel} · ${lead.shortName}（${lead.effectTitle}）`;
+      ctx.save();
+      ctx.font = '700 11.5px "Noto Serif SC", "Songti SC", serif';
+      const tw = ctx.measureText(badgeText).width;
+      const pw = tw + 20;
+      const ph = 22;
+      const by = WORLD_RADIUS * 0.87;
+      ctx.fillStyle = 'rgba(254, 249, 238, 0.92)';
+      ctx.strokeStyle = hexToRgba(lead.accentColor || GRADE_META[leadGrade].color, 0.76);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(-pw / 2, by - ph / 2, pw, ph, 11);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = lead.accentColor || GRADE_META[leadGrade].color;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badgeText, 0, by + 0.5);
+      ctx.restore();
     }
   }
 
@@ -2330,6 +2810,290 @@ export class CanvasRenderer {
     ctx.textBaseline = 'middle';
     ctx.fillText(preview.label, bx, by + 0.5);
     ctx.restore();
+  }
+
+  private resolveFollowedPresetIds(): string[] {
+    return sharedPlacementGuide ? sharedPlacementGuide.followedPresetIds : loadFollowedPresets();
+  }
+
+  private resolveActiveGuideTarget(
+    state: GameState,
+    dragVisual: DragVisualState | null
+  ): { defId: SpiritId | null; dragPos: { x: number; y: number } | null; from: SlotRef | null } {
+    if (dragVisual) {
+      return {
+        defId: dragVisual.spirit.defId,
+        dragPos: { x: dragVisual.worldX, y: dragVisual.worldY },
+        from: dragVisual.from,
+      };
+    }
+    if (state.selectedSlot) {
+      const ref = state.selectedSlot;
+      const sp =
+        ref.kind === 'bench'
+          ? state.bench[ref.index]
+          : state.rings[ref.ring].slots[ref.slot];
+      if (sp) {
+        return { defId: sp.defId, dragPos: null, from: ref };
+      }
+    }
+    if (sharedPlacementGuide?.activeDefId) {
+      return {
+        defId: sharedPlacementGuide.activeDefId,
+        dragPos: sharedPlacementGuide.dragPos ?? null,
+        from: null,
+      };
+    }
+    if (state.hoveredSlot?.kind === 'bench') {
+      const sp = state.bench[state.hoveredSlot.index];
+      if (sp) {
+        return { defId: sp.defId, dragPos: null, from: state.hoveredSlot };
+      }
+    }
+    return { defId: null, dragPos: null, from: null };
+  }
+
+  /**
+   * Layer B (always-on subtle blueprint during Prep): for any followed Immortal Formation,
+   * draw restrained dashed golden circles + translucent spirit ghost glyphs on empty missing slots.
+   */
+  private drawFollowedBlueprintGhosts(ctx: CanvasRenderingContext2D, state: GameState): void {
+    if (state.mode !== 'play' || state.phase !== 'prep') return;
+    const followedIds = this.resolveFollowedPresetIds();
+    if (followedIds.length === 0) return;
+
+    const drawn = new Set<string>();
+    for (const pid of followedIds) {
+      const preset = GALLERY_PRESETS.find((p) => p.id === pid);
+      if (!preset) continue;
+      for (const pl of preset.placements) {
+        const key = `${pl.ring}:${pl.slot}`;
+        if (drawn.has(key)) continue;
+        if (state.rings[pl.ring].slots[pl.slot] !== null) continue;
+        drawn.add(key);
+
+        const pos = getSlotPosition(state.rings[pl.ring], pl.slot);
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+        ctx.strokeStyle = 'rgba(197, 144, 50, 0.54)';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 18.5, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.globalAlpha = 0.32;
+        drawSpiritGlyph(ctx, SPIRIT_MAP[pl.defId], 1, 14.5, 0.4, 0);
+        ctx.restore();
+      }
+    }
+  }
+
+  /**
+   * Layer A (high-priority pinpoint placement guide): when dragging, selecting, or hovering a
+   * spirit required by a followed Immortal Formation, spotlight every unsatisfied target (ring, slot)
+   * with a breathing gilded-vermilion ring, translucent ghost, pointer callout banner, and curved drag arc.
+   */
+  private drawFollowedActivePlacementGuide(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    dragVisual: DragVisualState | null
+  ): void {
+    if (state.mode !== 'play' || state.phase !== 'prep') return;
+    const followedIds = this.resolveFollowedPresetIds();
+    if (followedIds.length === 0) return;
+
+    const { defId, dragPos, from } = this.resolveActiveGuideTarget(state, dragVisual);
+    if (!defId) return;
+
+    interface GuideTarget {
+      ring: RingIndex;
+      slot: number;
+      x: number;
+      y: number;
+      presetLabel: string;
+      occupiedByOther: boolean;
+    }
+
+    const targets: GuideTarget[] = [];
+    const seen = new Set<string>();
+
+    for (const pid of followedIds) {
+      const preset = GALLERY_PRESETS.find((p) => p.id === pid);
+      if (!preset) continue;
+      const pGrade = resolvePresetGrade(preset as { grade?: FormationGradeKey; placements: readonly unknown[] });
+      const gradeLabel = GRADE_META[pGrade].label;
+      const shortName = preset.shortName || preset.name.split('·')[0].trim();
+      for (const pl of preset.placements) {
+        if (pl.defId !== defId) continue;
+        const key = `${pl.ring}:${pl.slot}`;
+        if (seen.has(key)) continue;
+
+        const current = state.rings[pl.ring].slots[pl.slot];
+        const isSameSource =
+          from?.kind === 'ring' && from.ring === pl.ring && from.slot === pl.slot;
+        // Already satisfied by this exact spirit (and not currently lifted away): skip!
+        if (current && current.defId === defId && !isSameSource) continue;
+        // If user is simply selecting a spirit already standing in its exact right slot, don't nag it
+        if (isSameSource && !dragVisual) continue;
+
+        seen.add(key);
+        const pos = getSlotPosition(state.rings[pl.ring], pl.slot);
+        targets.push({
+          ring: pl.ring,
+          slot: pl.slot,
+          x: pos.x,
+          y: pos.y,
+          presetLabel: `${gradeLabel}·${shortName}`,
+          occupiedByOther: current !== null && !isSameSource,
+        });
+      }
+    }
+
+    if (targets.length === 0) return;
+
+    const pulse = 0.65 + Math.sin(state.time * 6.0) * 0.35;
+
+    // If actively dragging, draw a graceful curved golden dashed guiding arc to the nearest target slot
+    if (dragPos) {
+      let nearest = targets[0];
+      let bestDist = Math.hypot(nearest.x - dragPos.x, nearest.y - dragPos.y);
+      for (let i = 1; i < targets.length; i++) {
+        const d = Math.hypot(targets[i].x - dragPos.x, targets[i].y - dragPos.y);
+        if (d < bestDist) {
+          bestDist = d;
+          nearest = targets[i];
+        }
+      }
+
+      if (bestDist > 26) {
+        const mx = (dragPos.x + nearest.x) * 0.5;
+        const my = (dragPos.y + nearest.y) * 0.5;
+        const dx = nearest.x - dragPos.x;
+        const dy = nearest.y - dragPos.y;
+        const bend = Math.min(48, bestDist * 0.24);
+        const ctrlX = mx - (dy / bestDist) * bend;
+        const ctrlY = my + (dx / bestDist) * bend;
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(232, 168, 56, 0.32)';
+        ctx.lineWidth = 7;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(dragPos.x, dragPos.y);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, nearest.x, nearest.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#d95338';
+        ctx.lineWidth = 2.8;
+        ctx.setLineDash([9, 6]);
+        ctx.lineDashOffset = -state.time * 52;
+        ctx.beginPath();
+        ctx.moveTo(dragPos.x, dragPos.y);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, nearest.x, nearest.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Solid golden arrowhead at target rim
+        const endAngle = Math.atan2(nearest.y - ctrlY, nearest.x - ctrlX);
+        const tipX = nearest.x - Math.cos(endAngle) * 26;
+        const tipY = nearest.y - Math.sin(endAngle) * 26;
+        ctx.translate(tipX, tipY);
+        ctx.rotate(endAngle);
+        ctx.fillStyle = '#d95338';
+        ctx.beginPath();
+        ctx.moveTo(7, 0);
+        ctx.lineTo(-6, 5.2);
+        ctx.lineTo(-3.5, 0);
+        ctx.lineTo(-6, -5.2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Draw breathing gilded-vermilion spotlight ring + translucent spirit ghost + pointer callout
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      ctx.save();
+      ctx.translate(t.x, t.y);
+
+      const haloR = 30 + pulse * 4.5;
+      const glow = ctx.createRadialGradient(0, 0, 10, 0, 0, haloR + 10);
+      glow.addColorStop(0, `rgba(232, 168, 56, ${(0.42 * pulse).toFixed(3)})`);
+      glow.addColorStop(0.65, `rgba(217, 83, 56, ${(0.24 * pulse).toFixed(3)})`);
+      glow.addColorStop(1, 'rgba(217, 83, 56, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, haloR + 10, 0, TAU);
+      ctx.fill();
+
+      // Rotating vermilion-gold outer spotlight ring
+      ctx.save();
+      ctx.rotate(state.time * 1.4);
+      ctx.strokeStyle = '#d95338';
+      ctx.lineWidth = 2.8;
+      ctx.setLineDash([7, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, haloR, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Semi-transparent target spirit ghost silhouette on empty slots
+      if (!t.occupiedByOther) {
+        ctx.save();
+        ctx.globalAlpha = 0.56;
+        drawSpiritGlyph(ctx, SPIRIT_MAP[defId], 1, 20.5, state.time, 0.25);
+        ctx.restore();
+      }
+
+      // Floating pointer callout plaque with triangle pointer arrow (show up to 3 plaques to stay crisp)
+      if (i < 3) {
+        const label = `${t.occupiedByOther ? '互换至此' : '放入此处'} · ${t.presetLabel}`;
+        ctx.font = '700 12px "Noto Serif SC", "Songti SC", sans-serif';
+        const tw = ctx.measureText(label).width;
+        const bw = tw + 18;
+        const bh = 23;
+        const placeBelow = t.y < -WORLD_RADIUS + 68;
+        const by = placeBelow ? 42 : -42;
+
+        ctx.shadowColor = 'rgba(32, 20, 12, 0.22)';
+        ctx.shadowBlur = 8;
+        ctx.shadowOffsetY = 2;
+        ctx.fillStyle = 'rgba(255, 251, 241, 0.98)';
+        ctx.strokeStyle = '#d95338';
+        ctx.lineWidth = 1.75;
+        ctx.beginPath();
+        ctx.roundRect(-bw / 2, by - bh / 2, bw, bh, 11.5);
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.stroke();
+
+        // Small triangle arrow pointing directly at the slot
+        ctx.fillStyle = '#d95338';
+        ctx.beginPath();
+        if (placeBelow) {
+          ctx.moveTo(0, by - bh / 2 - 6);
+          ctx.lineTo(5, by - bh / 2);
+          ctx.lineTo(-5, by - bh / 2);
+        } else {
+          ctx.moveTo(0, by + bh / 2 + 6);
+          ctx.lineTo(5, by + bh / 2);
+          ctx.lineTo(-5, by + bh / 2);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#a82e1e';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, 0, by + 0.5);
+      }
+
+      ctx.restore();
+    }
   }
 
   private drawOrbitalSlots(

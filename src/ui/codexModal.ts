@@ -29,9 +29,9 @@ import { exportFormationPoster } from '../render/posterExporter.ts';
 import { getSpiritIconDataUrl } from '../render/spiritGlyphs.ts';
 import { AuraArrayEngine } from '../sim/engine.ts';
 import {
-  addWishlistSpirits,
+  loadFollowedPresets,
   loadWishlist,
-  removeWishlistSpirits,
+  toggleFollowPreset,
   toggleWishlistSpirit,
 } from '../storage/wishlist.ts';
 import type {
@@ -45,6 +45,38 @@ import type {
 import { renderRichText } from './richText.ts';
 
 export type CodexTabId = 'formations' | 'spirits' | 'glossary' | 'enemies';
+
+type FormationGradeKey = 'ren' | 'di' | 'tian' | 'xian';
+
+const GRADE_BADGE_META: Record<FormationGradeKey, { char: string; label: string; countHint: string }> = {
+  ren: { char: '人', label: '人阵', countHint: '2~3子' },
+  di: { char: '地', label: '地阵', countHint: '4子' },
+  tian: { char: '天', label: '天阵', countHint: '9~11子' },
+  xian: { char: '仙', label: '仙阵', countHint: '12~18子' },
+};
+
+function getPolarityTone(label?: string): 'yang' | 'yin' | 'dual' | null {
+  if (!label) return null;
+  if (label.includes('阳')) return 'yang';
+  if (label.includes('阴')) return 'yin';
+  return 'dual';
+}
+
+function resolveFormationGrade(preset: { grade?: FormationGradeKey; placements: readonly unknown[] }): FormationGradeKey {
+  if (
+    preset.grade === 'ren' ||
+    preset.grade === 'di' ||
+    preset.grade === 'tian' ||
+    preset.grade === 'xian'
+  ) {
+    return preset.grade;
+  }
+  const n = preset.placements.length;
+  if (n <= 3) return 'ren';
+  if (n <= 5) return 'di';
+  if (n <= 11) return 'tian';
+  return 'xian';
+}
 
 const TIER_CIRCLES: Record<2 | 3 | 4 | 5, string> = {
   2: '②',
@@ -96,6 +128,7 @@ function renderEnemyPortraitCanvas(kind: EnemyKind, bossArchetype?: BossArchetyp
 export class CodexModalController {
   private activeTab: CodexTabId = 'formations';
   private activePresetId: string = GALLERY_PRESETS[0].id;
+  private activeGradeFilter: 'all' | FormationGradeKey = 'all';
   private activeSpiritId: SpiritId = SPIRIT_DEFS[0].id;
   private activeRole: 'all' | RoleTrait = 'all';
   private activeSchool: 'all' | SchoolTrait = 'all';
@@ -160,7 +193,7 @@ export class CodexModalController {
     const tabBar = document.createElement('div');
     tabBar.className = 'codex-tabs';
     const tabs: Array<{ id: CodexTabId; label: string }> = [
-      { id: 'formations', label: `仙阵观摩 (${GALLERY_PRESETS.length})` },
+      { id: 'formations', label: `阵图观摩 (${GALLERY_PRESETS.length})` },
       { id: 'spirits', label: `器灵图鉴 (${SPIRIT_DEFS.length})` },
       { id: 'glossary', label: '套装与词条' },
       { id: 'enemies', label: `妖潮图鉴 (${ENEMY_CODEX_ORDER.length})` },
@@ -213,9 +246,9 @@ export class CodexModalController {
     footHint.className = 'codex-footer-hint';
     footHint.textContent =
       this.activeTab === 'formations'
-        ? '提示：点击「★ 关注本阵器灵」可在商坊刷出对应器灵时鎏金高亮；关靶标可静止查器灵'
+        ? '提示：支持同时关注多座人/地/天/仙阵，商坊高亮所需器灵并在布阵期提示精准落位'
         : this.activeTab === 'spirits'
-          ? '提示：点「☆ 关注」即可在招募商坊鎏金高亮该器灵，并在商坊底部一键取消关注'
+          ? '提示：点「☆ 关注器灵」即可在招募商坊鎏金高亮该器灵，并在商坊底部一键取消关注'
           : this.activeTab === 'enemies'
             ? '提示：每 3 波轮换一尊巨型墨印首领，破印额外赏 +6 永久道韵；藏宝匣及时集火爆灵石雨'
             : '提示：按 Esc 或点击「返回」立即回到先前画面，实战中打开会自动暂停';
@@ -238,28 +271,103 @@ export class CodexModalController {
     const layout = document.createElement('div');
     layout.className = 'codex-formations-layout';
 
-    // Left preset list (all 8 iconic formations)
+    // Left column: 5 grade filter pills (全部 / 人阵 / 地阵 / 天阵 / 仙阵) + scrollable preset list
+    const leftWrap = document.createElement('div');
+    leftWrap.className = 'codex-preset-col';
+
+    const gradeFilterBar = document.createElement('div');
+    gradeFilterBar.className = 'codex-grade-filters';
+    const gradeOptions: Array<{ id: 'all' | FormationGradeKey; label: string }> = [
+      { id: 'all', label: '全部' },
+      { id: 'ren', label: '人阵' },
+      { id: 'di', label: '地阵' },
+      { id: 'tian', label: '天阵' },
+      { id: 'xian', label: '仙阵' },
+    ];
+    for (const opt of gradeOptions) {
+      const fBtn = document.createElement('button');
+      fBtn.type = 'button';
+      fBtn.className = `codex-grade-btn${opt.id !== 'all' ? ` is-grade-${opt.id}` : ''}${this.activeGradeFilter === opt.id ? ' is-active' : ''}`;
+      fBtn.textContent = opt.label;
+      fBtn.addEventListener('click', () => {
+        if (this.activeGradeFilter === opt.id) return;
+        this.playClick();
+        this.activeGradeFilter = opt.id;
+        const visible = GALLERY_PRESETS.filter(
+          (p) =>
+            this.activeGradeFilter === 'all' ||
+            resolveFormationGrade(p as { grade?: FormationGradeKey; placements: readonly unknown[] }) ===
+              this.activeGradeFilter
+        );
+        if (visible.length > 0 && !visible.some((p) => p.id === this.activePresetId)) {
+          this.activePresetId = visible[0].id;
+        }
+        this.renderInto(modalRoot);
+      });
+      gradeFilterBar.appendChild(fBtn);
+    }
+
     const listCol = document.createElement('div');
     listCol.className = 'codex-preset-list';
 
+    const visiblePresets = GALLERY_PRESETS.filter(
+      (p) =>
+        this.activeGradeFilter === 'all' ||
+        resolveFormationGrade(p as { grade?: FormationGradeKey; placements: readonly unknown[] }) ===
+          this.activeGradeFilter
+    );
     const activePreset =
-      GALLERY_PRESETS.find((p) => p.id === this.activePresetId) ?? GALLERY_PRESETS[0];
+      visiblePresets.find((p) => p.id === this.activePresetId) ??
+      GALLERY_PRESETS.find((p) => p.id === this.activePresetId) ??
+      visiblePresets[0] ??
+      GALLERY_PRESETS[0];
+    const followedSet = new Set(loadFollowedPresets());
 
-    for (const preset of GALLERY_PRESETS) {
+    for (const preset of visiblePresets) {
+      const pGrade = resolveFormationGrade(
+        preset as { grade?: FormationGradeKey; placements: readonly unknown[] }
+      );
+      const gMeta = GRADE_BADGE_META[pGrade];
+      const isFollowed = followedSet.has(preset.id);
+
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `codex-preset-card${preset.id === activePreset.id ? ' is-active' : ''}`;
+      btn.className = `codex-preset-card${preset.id === activePreset.id ? ' is-active' : ''}${isFollowed ? ' is-followed' : ''}`;
       btn.dataset.presetId = preset.id;
+
+      const topRow = document.createElement('div');
+      topRow.className = 'codex-preset-top';
+
+      const gradeSeal = document.createElement('span');
+      gradeSeal.className = `grade-seal grade-${pGrade}`;
+      gradeSeal.textContent = gMeta.char;
 
       const name = document.createElement('div');
       name.className = 'codex-preset-name';
-      name.textContent = preset.name;
+      name.textContent = isFollowed ? `★ ${preset.name}` : preset.name;
+
+      const countTag = document.createElement('span');
+      countTag.className = 'codex-preset-count';
+      countTag.textContent = `${preset.placements.length}子`;
+
+      topRow.append(gradeSeal, name, countTag);
 
       const sub = document.createElement('div');
       sub.className = 'codex-preset-sub';
-      sub.textContent = preset.subtitle;
+      const polarityLabel = (preset as { polarityLabel?: string }).polarityLabel;
+      const pTone = getPolarityTone(polarityLabel);
+      if (polarityLabel && pTone) {
+        const polSpan = document.createElement('span');
+        polSpan.className = `polarity-pill is-${pTone}`;
+        polSpan.textContent = polarityLabel;
+        const txtSpan = document.createElement('span');
+        txtSpan.textContent = ` ${preset.effectTitle}`;
+        sub.append(polSpan, txtSpan);
+      } else {
+        sub.textContent = `${preset.effectTitle} · ${preset.subtitle}`;
+      }
 
-      btn.append(name, sub);
+      btn.append(topRow, sub);
       btn.addEventListener('click', () => {
         if (this.activePresetId === preset.id) return;
         this.playClick();
@@ -268,6 +376,8 @@ export class CodexModalController {
       });
       listCol.appendChild(btn);
     }
+
+    leftWrap.append(gradeFilterBar, listCol);
 
     // Right live animated canvas stage + description + controls
     const stageCol = document.createElement('div');
@@ -295,19 +405,42 @@ export class CodexModalController {
 
     canvasFrame.append(canvas, livePill, synStrip, hoverTip);
 
-    // Info + controls strip beneath canvas
+    // Info + Graded Formation Ultimate Effect + Controls strip beneath canvas
     const infoBar = document.createElement('div');
     infoBar.className = 'codex-stage-info';
 
+    const activeGrade = resolveFormationGrade(
+      activePreset as { grade?: FormationGradeKey; placements: readonly unknown[] }
+    );
+    const activeGradeMeta = GRADE_BADGE_META[activeGrade];
+
     const descBox = document.createElement('div');
     descBox.className = 'codex-stage-desc';
-    const descTitle = document.createElement('div');
-    descTitle.className = 'codex-stage-desc-title';
-    descTitle.textContent = `${activePreset.name} · 阵型思路`;
+
+    const effectBanner = document.createElement('div');
+    effectBanner.className = `codex-effect-banner is-grade-${activeGrade}`;
+    effectBanner.style.setProperty('--imm-accent', activePreset.accentColor);
+
+    const activePolarity = (activePreset as { polarityLabel?: string }).polarityLabel;
+    const activePolTone = getPolarityTone(activePolarity);
+    const effHead = document.createElement('div');
+    effHead.className = 'codex-effect-head';
+    effHead.innerHTML = `
+      <span class="grade-seal grade-${activeGrade}">${activeGradeMeta.char}</span>
+      <strong>${activeGradeMeta.label}绝技 · ${activePreset.effectTitle}</strong>
+      ${activePolarity && activePolTone ? `<span class="polarity-pill is-${activePolTone}">${activePolarity}</span>` : ''}
+      <span class="codex-effect-rule">按此摆出即可激发专属特效 · 多阵可叠加 · 余位可增补</span>
+    `;
+
+    const effBody = document.createElement('div');
+    effBody.className = 'codex-effect-body';
+    renderRichText(effBody, activePreset.effectSummary);
+    effectBanner.append(effHead, effBody);
+
     const descBody = document.createElement('div');
     descBody.className = 'codex-stage-desc-body';
     renderRichText(descBody, activePreset.description);
-    descBox.append(descTitle, descBody);
+    descBox.append(effectBanner, descBody);
 
     const actions = document.createElement('div');
     actions.className = 'codex-stage-actions';
@@ -354,17 +487,15 @@ export class CodexModalController {
       livePill.classList.toggle('is-static', !this.previewTargets);
     });
 
-    // Wishlist Entry A: Track all spirits in this preset formation!
+    // Follow Formation Entry A: Multi-follow supported across 人/地/天/仙 grades!
     const presetSpiritIds = Array.from(new Set(activePreset.placements.map((p) => p.defId)));
     const updateTrackBtnVisual = (btn: HTMLButtonElement): void => {
-      const currentWish = new Set(loadWishlist());
-      const allTracked =
-        presetSpiritIds.length > 0 && presetSpiritIds.every((id) => currentWish.has(id));
-      btn.textContent = allTracked ? '✓ 已关注本阵' : '★ 关注本阵器灵';
-      btn.classList.toggle('is-wish-active', allTracked);
-      btn.dataset.tip = allTracked
-        ? `已将本阵全部 ${presetSpiritIds.length} 种器灵加入关注，再点可取消关注本阵`
-        : `一键关注本阵全部 ${presetSpiritIds.length} 种器灵（${presetSpiritIds.map((id) => SPIRIT_MAP[id].name).join('、')}），招募商坊刷出时鎏金高亮！`;
+      const isFollowed = loadFollowedPresets().includes(activePreset.id);
+      btn.textContent = isFollowed ? '✓ 已关注本阵' : '★ 关注本阵';
+      btn.classList.toggle('is-wish-active', isFollowed);
+      btn.dataset.tip = isFollowed
+        ? `已关注「${activePreset.name}」：商坊将高亮所需器灵并在布阵期提示精准落位（支持同时关注多阵）；再点取消关注`
+        : `关注「${activePreset.name}」全部 ${presetSpiritIds.length} 种器灵（${presetSpiritIds.map((id) => SPIRIT_MAP[id].name).join('、')}），商坊高亮并在阵盘提示落位！`;
     };
 
     const trackBtn = document.createElement('button');
@@ -374,15 +505,9 @@ export class CodexModalController {
     updateTrackBtnVisual(trackBtn);
     trackBtn.addEventListener('click', () => {
       this.playClick();
-      const currentWish = new Set(loadWishlist());
-      const allTracked = presetSpiritIds.every((id) => currentWish.has(id));
-      if (allTracked) {
-        removeWishlistSpirits(presetSpiritIds);
-      } else {
-        addWishlistSpirits(presetSpiritIds);
-      }
-      updateTrackBtnVisual(trackBtn);
+      toggleFollowPreset(activePreset.id);
       this.onWishlistChange();
+      this.renderInto(modalRoot);
     });
 
     const exportBtn = document.createElement('button');
@@ -401,7 +526,7 @@ export class CodexModalController {
     infoBar.append(descBox, actions);
 
     stageCol.append(canvasFrame, infoBar);
-    layout.append(listCol, stageCol);
+    layout.append(leftWrap, stageCol);
     body.appendChild(layout);
 
     // Boot isolated silent preview engine + CanvasRenderer
@@ -732,7 +857,7 @@ export class CodexModalController {
     wishBtn.type = 'button';
     wishBtn.id = 'btn-codex-wish-spirit';
     wishBtn.className = `codex-wish-btn${isActiveWished ? ' is-wish-active' : ''}`;
-    wishBtn.textContent = isActiveWished ? '★ 已关注' : '☆ 关注';
+    wishBtn.textContent = isActiveWished ? '★ 已关注' : '☆ 关注器灵';
     wishBtn.dataset.tip = isActiveWished
       ? '已关注该器灵，招募商坊刷出时将鎏金高亮；点击取消关注'
       : '关注后，招募商坊刷出该器灵将鎏金高亮提醒';

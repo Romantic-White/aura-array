@@ -1,12 +1,20 @@
+import { PALETTE } from './palette.ts';
 import type { GalleryPreset } from '../types/game.ts';
 
 export const GALLERY_PRESETS: GalleryPreset[] = [
+  // ==================== 仙阵 (xian · 12~18 子 · 4 座) ====================
   {
     id: 'prism_sword_rain',
+    grade: 'xian',
     name: '棱镜剑雨 · 寒晶折光',
+    shortName: '棱镜剑雨',
     subtitle: '寒晶折射 · 剑宗五件套',
     description:
       '内环[回旋剑符]与[青瓷飞剑]齐发，穿射中环[寒晶折镜]当场{1}分{3}寒晶剑雨，配[紫冥灵钟]引爆听雷二段音波！',
+    effectTitle: '寒晶万剑诀',
+    effectSummary:
+      '[剑气] 与 [玄冰] 伤害 {+35%}；每 {2.8s} 自阵眼迸发 {8} 道 [穿透] 寒晶飞剑并附 {2s} [减速]。',
+    accentColor: PALETTE.frost,
     ringDirs: [1, -1, 1],
     placements: [
       { ring: 0, slot: 0, defId: 'return_talisman', tier: 3 },
@@ -27,10 +35,16 @@ export const GALLERY_PRESETS: GalleryPreset[] = [
   },
   {
     id: 'phoenix_mirror_taiji',
+    grade: 'xian',
     name: '涅槃双凰 · 虚镜太极',
+    shortName: '涅槃双凰',
     subtitle: '离火巡凰 · 虚镜照影 · 竹篱毒莲',
     description:
       '中环[离火玄凰]与[虚镜幻灵]{180°}对角双映，双凰逆巡拉起火墙；内环[翠竹灵障]与[伏雷镇杵]守阵，外环[墨毒幽莲]连锁传染。',
+    effectTitle: '双凰照影诀',
+    effectSummary:
+      '[灼墨] 与 [墨毒] 伤害 {+40%}；每 {3.5s} 释放赤金凰焰波横扫全场灼烧妖潮并回 {6} [护盾]。',
+    accentColor: '#d4482f',
     ringDirs: [1, -1, 1],
     placements: [
       { ring: 0, slot: 0, defId: 'bamboo_ward', tier: 3 },
@@ -50,90 +64,17 @@ export const GALLERY_PRESETS: GalleryPreset[] = [
     ],
   },
   {
-    id: 'quadrant_frost_thunder',
-    name: '四象圣方 · 冰雷交织',
-    subtitle: '内环四象 · 碎冰链雷听雷域',
-    description:
-      '内环四槽满编激活鎏金[四象圣方]，[玄冰光环]、[紫霄雷印]与[紫冥灵钟]共鸣引爆[碎冰链雷]与听雷二段震爆。',
-    ringDirs: [1, -1, 1],
-    placements: [
-      { ring: 0, slot: 0, defId: 'frost_halo', tier: 3 },
-      { ring: 0, slot: 1, defId: 'violet_thunder', tier: 3 },
-      { ring: 0, slot: 2, defId: 'frost_halo', tier: 3 },
-      { ring: 0, slot: 3, defId: 'violet_thunder', tier: 3 },
-      { ring: 1, slot: 0, defId: 'spirit_bell', tier: 3 },
-      { ring: 1, slot: 2, defId: 'thunder_pillar', tier: 3 },
-      { ring: 1, slot: 4, defId: 'frost_prism', tier: 3 },
-      { ring: 2, slot: 0, defId: 'frost_halo', tier: 2 },
-      { ring: 2, slot: 2, defId: 'meteor_pivot', tier: 3 },
-      { ring: 2, slot: 4, defId: 'frost_halo', tier: 2 },
-      { ring: 2, slot: 6, defId: 'meteor_pivot', tier: 3 },
-    ],
-  },
-  {
-    id: 'hexagram_sword',
-    name: '六合星芒 · 万剑归宗',
-    subtitle: '中环六芒 · 同向锁轨剑潮',
-    description:
-      '内中双环同向[锁轨]拉起剑影光桥，中环六槽俱全绽放[六合星芒]，[青瓷飞剑]配[回旋剑符]与[星轨光翼]满屏剑潮。',
-    ringDirs: [1, 1, -1],
-    placements: [
-      { ring: 0, slot: 0, defId: 'return_talisman', tier: 3 },
-      { ring: 0, slot: 2, defId: 'celadon_sword', tier: 3 },
-      { ring: 1, slot: 0, defId: 'celadon_sword', tier: 3 },
-      { ring: 1, slot: 1, defId: 'star_wing', tier: 3 },
-      { ring: 1, slot: 2, defId: 'tri_instrument', tier: 3 },
-      { ring: 1, slot: 3, defId: 'celadon_sword', tier: 3 },
-      { ring: 1, slot: 4, defId: 'star_wing', tier: 3 },
-      { ring: 1, slot: 5, defId: 'tri_instrument', tier: 3 },
-      { ring: 2, slot: 0, defId: 'meteor_pivot', tier: 2 },
-      { ring: 2, slot: 4, defId: 'meteor_pivot', tier: 2 },
-    ],
-  },
-  {
-    id: 'taiji_flame',
-    name: '太极阴阳 · 流火护天',
-    subtitle: '阴阳合璧 · 烈焰玄盾守阵',
-    description:
-      '内环阴阳双核驱动阵眼太极图，中环三才护持，[炽焰星轮]、[离火玄凰]与[玄盾法印]引燃[流火护天]。',
-    ringDirs: [1, -1, 1],
-    placements: [
-      { ring: 0, slot: 0, defId: 'taiji_yin', tier: 3 },
-      { ring: 0, slot: 2, defId: 'taiji_yang', tier: 3 },
-      { ring: 1, slot: 0, defId: 'aegis_seal', tier: 3 },
-      { ring: 1, slot: 2, defId: 'lotus_plate', tier: 3 },
-      { ring: 1, slot: 4, defId: 'flame_phoenix', tier: 3 },
-      { ring: 2, slot: 0, defId: 'flame_wheel', tier: 3 },
-      { ring: 2, slot: 2, defId: 'cinnabar_spring', tier: 2 },
-      { ring: 2, slot: 4, defId: 'flame_wheel', tier: 3 },
-      { ring: 2, slot: 6, defId: 'cinnabar_spring', tier: 2 },
-    ],
-  },
-  {
-    id: 'fountain_meteor',
-    name: '能量涌泉 · 流星雨',
-    subtitle: '三环贯日 · 炽星天陨齐射',
-    description:
-      '内外顺转、中环逆转，[朱砂涌泉]与[流星灵枢]高频同径[快交]与[三环贯日]，辅以[聚灵三仪]倍增炽星轰炸。',
-    ringDirs: [1, -1, 1],
-    placements: [
-      { ring: 0, slot: 0, defId: 'cinnabar_spring', tier: 3 },
-      { ring: 0, slot: 2, defId: 'cinnabar_spring', tier: 3 },
-      { ring: 1, slot: 0, defId: 'tri_instrument', tier: 3 },
-      { ring: 1, slot: 2, defId: 'meteor_pivot', tier: 2 },
-      { ring: 1, slot: 4, defId: 'tri_instrument', tier: 3 },
-      { ring: 2, slot: 0, defId: 'meteor_pivot', tier: 3 },
-      { ring: 2, slot: 2, defId: 'cinnabar_spring', tier: 2 },
-      { ring: 2, slot: 4, defId: 'meteor_pivot', tier: 3 },
-      { ring: 2, slot: 6, defId: 'cinnabar_spring', tier: 2 },
-    ],
-  },
-  {
     id: 'flame_opposition',
+    grade: 'xian',
     name: '炽焰星轮 · 八方天罗',
+    shortName: '八方天罗',
     subtitle: '纵横激光网 · 弯月流火裂空',
     description:
       '三环全数成对角双位落子，织出九重赤金[对角连携]八方天罗激光网并兼得[四象圣方]与宽幅[月刃]。',
+    effectTitle: '天罗火网诀',
+    effectSummary:
+      '[对角连携] [激光] 伤害 {+55%}；每 {3.0s} 触发赤金八方火网横扫全屏灼烧敌潮。',
+    accentColor: '#cf572c',
     ringDirs: [1, -1, 1],
     placements: [
       { ring: 0, slot: 0, defId: 'flame_wheel', tier: 3 },
@@ -152,11 +93,19 @@ export const GALLERY_PRESETS: GalleryPreset[] = [
   },
   {
     id: 'grand_complete',
+    grade: 'xian',
     name: '八卦周天 · 满编终阵',
+    shortName: '八卦周天',
     subtitle: '十八仙器 · 六阵齐满',
     description:
       '内中外交织十八枚[三阶仙器]，[八卦周天]、[六合星芒]、[双象镇岳]、[阴阳合璧]与多环终极交会尽数盛放！',
+    effectTitle: '周天荡魔诀',
+    effectSummary:
+      '全器灵伤害 {+60%}、[提速] {+35%}、[护盾] {+50%}；每 {2.2s} 爆发周天八卦金光荡魔清场。',
+    accentColor: PALETTE.gold,
     ringDirs: [1, -1, 1],
+    requiredRingDirs: { 0: 1, 1: -1, 2: 1 },
+    polarityLabel: '☯ 周天 · 顺↻逆↺顺↻',
     placements: [
       { ring: 0, slot: 0, defId: 'taiji_yin', tier: 3 },
       { ring: 0, slot: 1, defId: 'bamboo_ward', tier: 3 },
@@ -176,6 +125,354 @@ export const GALLERY_PRESETS: GalleryPreset[] = [
       { ring: 2, slot: 5, defId: 'ink_lotus', tier: 3 },
       { ring: 2, slot: 6, defId: 'lotus_plate', tier: 3 },
       { ring: 2, slot: 7, defId: 'violet_thunder', tier: 3 },
+    ],
+  },
+
+  // ==================== 天阵 (tian · 9~11 子 · 4 座) ====================
+  {
+    id: 'quadrant_frost_thunder',
+    grade: 'tian',
+    name: '四象圣方 · 冰雷交织',
+    shortName: '四象圣方',
+    subtitle: '内环四象 · 碎冰链雷听雷域',
+    description:
+      '内环四槽满编激活鎏金[四象圣方]，[玄冰光环]、[紫霄雷印]与[紫冥灵钟]共鸣引爆[碎冰链雷]与听雷二段震爆。',
+    effectTitle: '冰雷天罚诀',
+    effectSummary:
+      '[冰雷碎爆] 与 [紫霄雷] 伤害 {+45%}；每 {3.0s} 自动降下连锁紫霄天雷劈击强敌并弹跳 {4} 目标。',
+    accentColor: PALETTE.violet,
+    ringDirs: [1, -1, 1],
+    placements: [
+      { ring: 0, slot: 0, defId: 'frost_halo', tier: 3 },
+      { ring: 0, slot: 1, defId: 'violet_thunder', tier: 3 },
+      { ring: 0, slot: 2, defId: 'frost_halo', tier: 3 },
+      { ring: 0, slot: 3, defId: 'violet_thunder', tier: 3 },
+      { ring: 1, slot: 0, defId: 'spirit_bell', tier: 3 },
+      { ring: 1, slot: 2, defId: 'thunder_pillar', tier: 3 },
+      { ring: 1, slot: 4, defId: 'frost_prism', tier: 3 },
+      { ring: 2, slot: 0, defId: 'frost_halo', tier: 2 },
+      { ring: 2, slot: 2, defId: 'meteor_pivot', tier: 3 },
+      { ring: 2, slot: 4, defId: 'frost_halo', tier: 2 },
+      { ring: 2, slot: 6, defId: 'meteor_pivot', tier: 3 },
+    ],
+  },
+  {
+    id: 'hexagram_sword',
+    grade: 'tian',
+    name: '六合星芒 · 万剑归宗',
+    shortName: '六合星芒',
+    subtitle: '中环六芒 · 同向锁轨剑潮',
+    description:
+      '内中双环同向[锁轨]拉起剑影光桥，中环六槽俱全绽放[六合星芒]，[青瓷飞剑]配[回旋剑符]与[星轨光翼]满屏剑潮。',
+    effectTitle: '万剑归宗诀',
+    effectSummary:
+      '全器灵 [提速] {+28%}；每 {2.5s} 齐发 {12} 道 [追踪] 青瓷仙剑斩击全场妖潮。',
+    accentColor: PALETTE.celadon,
+    ringDirs: [1, 1, -1],
+    requiredRingDirs: { 0: 1, 1: 1 },
+    polarityLabel: '☀ 同顺 · 内中顺转↻',
+    placements: [
+      { ring: 0, slot: 0, defId: 'return_talisman', tier: 3 },
+      { ring: 0, slot: 2, defId: 'celadon_sword', tier: 3 },
+      { ring: 1, slot: 0, defId: 'celadon_sword', tier: 3 },
+      { ring: 1, slot: 1, defId: 'star_wing', tier: 3 },
+      { ring: 1, slot: 2, defId: 'tri_instrument', tier: 3 },
+      { ring: 1, slot: 3, defId: 'celadon_sword', tier: 3 },
+      { ring: 1, slot: 4, defId: 'star_wing', tier: 3 },
+      { ring: 1, slot: 5, defId: 'tri_instrument', tier: 3 },
+      { ring: 2, slot: 0, defId: 'meteor_pivot', tier: 2 },
+      { ring: 2, slot: 4, defId: 'meteor_pivot', tier: 2 },
+    ],
+  },
+  {
+    id: 'taiji_flame',
+    grade: 'tian',
+    name: '太极阴阳 · 流火护天',
+    shortName: '太极阴阳',
+    subtitle: '阴阳合璧 · 烈焰玄盾守阵',
+    description:
+      '内环阴阳双核驱动阵眼太极图，中环三才护持，[炽焰星轮]、[离火玄凰]与[玄盾法印]引燃[流火护天]。',
+    effectTitle: '流火护天诀',
+    effectSummary:
+      '[阵眼] 减伤 {25%} 且 [护盾] 效能 {+40%}；每 {3.2s} 爆发太极流火震波 [击退] 并灼烧近敌。',
+    accentColor: PALETTE.gold,
+    ringDirs: [1, -1, 1],
+    requiredRingDirs: { 0: 1, 1: -1 },
+    polarityLabel: '☯ 顺逆 · 内顺↻中逆↺',
+    placements: [
+      { ring: 0, slot: 0, defId: 'taiji_yin', tier: 3 },
+      { ring: 0, slot: 2, defId: 'taiji_yang', tier: 3 },
+      { ring: 1, slot: 0, defId: 'aegis_seal', tier: 3 },
+      { ring: 1, slot: 2, defId: 'lotus_plate', tier: 3 },
+      { ring: 1, slot: 4, defId: 'flame_phoenix', tier: 3 },
+      { ring: 2, slot: 0, defId: 'flame_wheel', tier: 3 },
+      { ring: 2, slot: 2, defId: 'cinnabar_spring', tier: 2 },
+      { ring: 2, slot: 4, defId: 'flame_wheel', tier: 3 },
+      { ring: 2, slot: 6, defId: 'cinnabar_spring', tier: 2 },
+    ],
+  },
+  {
+    id: 'fountain_meteor',
+    grade: 'tian',
+    name: '能量涌泉 · 流星雨',
+    shortName: '能量涌泉',
+    subtitle: '三环贯日 · 炽星天陨齐射',
+    description:
+      '内外顺转、中环逆转，[朱砂涌泉]与[流星灵枢]高频同径[快交]与[三环贯日]，辅以[聚灵三仪]倍增炽星轰炸。',
+    effectTitle: '炽星天陨诀',
+    effectSummary:
+      '[流星] 与范围技能伤害 {+32%}；每 {2.8s} 降下 {4} 颗朱砂炽星轰炸敌群。',
+    accentColor: PALETTE.cinnabar,
+    ringDirs: [1, -1, 1],
+    placements: [
+      { ring: 0, slot: 0, defId: 'cinnabar_spring', tier: 3 },
+      { ring: 0, slot: 2, defId: 'cinnabar_spring', tier: 3 },
+      { ring: 1, slot: 0, defId: 'tri_instrument', tier: 3 },
+      { ring: 1, slot: 2, defId: 'meteor_pivot', tier: 2 },
+      { ring: 1, slot: 4, defId: 'tri_instrument', tier: 3 },
+      { ring: 2, slot: 0, defId: 'meteor_pivot', tier: 3 },
+      { ring: 2, slot: 2, defId: 'cinnabar_spring', tier: 2 },
+      { ring: 2, slot: 4, defId: 'meteor_pivot', tier: 3 },
+      { ring: 2, slot: 6, defId: 'cinnabar_spring', tier: 2 },
+    ],
+  },
+
+  // ==================== 地阵 (di · 4 子 · 5 座) ====================
+  {
+    id: 'di_four_frost_thunder',
+    grade: 'di',
+    name: '四象冰雷阵',
+    shortName: '四象冰雷',
+    subtitle: '内环顺转 · 阳雷破阵核心',
+    description:
+      '内环四槽交错落子[玄冰光环]与[紫霄雷印]且内环顺时针旋转，激发强攻阳雷地阵；切内环逆转可秒化[玄阴冰雷阵]！',
+    effectTitle: '四象链雷诀',
+    effectSummary:
+      '[冰雷碎爆] 与 [紫霄雷] 伤害 {+28%}；每 {3.6s} 降下连锁紫霄天雷。',
+    accentColor: '#5e77c9',
+    ringDirs: [1, -1, 1],
+    requiredRingDirs: { 0: 1 },
+    polarityLabel: '☀ 阳阵 · 内顺↻',
+    placements: [
+      { ring: 0, slot: 0, defId: 'frost_halo', tier: 2 },
+      { ring: 0, slot: 1, defId: 'violet_thunder', tier: 2 },
+      { ring: 0, slot: 2, defId: 'frost_halo', tier: 2 },
+      { ring: 0, slot: 3, defId: 'violet_thunder', tier: 2 },
+    ],
+  },
+  {
+    id: 'di_yin_frost_thunder',
+    grade: 'di',
+    name: '玄阴冰雷阵',
+    shortName: '玄阴冰雷',
+    subtitle: '内环逆转 · 寒月冻雷控场',
+    description:
+      '与[四象冰雷阵]同摆位，只需将内环切为逆时针旋转，立刻由攻伐阳雷化作玄阴寒月控场守阵，一念切换攻守！',
+    effectTitle: '玄阴冻雷诀',
+    effectSummary:
+      '[减速] 时长 {+45%}、全阵 [护盾] 效能 {+25%}；每 {3.6s} 降下寒月冻雷 [冻结] 强敌。',
+    accentColor: '#3f6c9e',
+    ringDirs: [-1, 1, -1],
+    requiredRingDirs: { 0: -1 },
+    polarityLabel: '☽ 阴阵 · 内逆↺',
+    placements: [
+      { ring: 0, slot: 0, defId: 'frost_halo', tier: 2 },
+      { ring: 0, slot: 1, defId: 'violet_thunder', tier: 2 },
+      { ring: 0, slot: 2, defId: 'frost_halo', tier: 2 },
+      { ring: 0, slot: 3, defId: 'violet_thunder', tier: 2 },
+    ],
+  },
+  {
+    id: 'di_sword_mirror',
+    grade: 'di',
+    name: '折光剑舞阵',
+    shortName: '折光剑舞',
+    subtitle: '剑符折镜 · 对角寒晶剑潮',
+    description:
+      '内环双[回旋剑符]对角旋切，穿射中环双[寒晶折镜]折射剑雨，四子速成且可向上延展为[棱镜剑雨]仙阵。',
+    effectTitle: '折镜剑舞诀',
+    effectSummary:
+      '[飞剑] 与 [折光] 伤害 {+26%}；每 {3.5s} 迸发 {6} 道寒晶飞剑。',
+    accentColor: '#2f8f83',
+    ringDirs: [1, -1, 1],
+    placements: [
+      { ring: 0, slot: 0, defId: 'return_talisman', tier: 2 },
+      { ring: 0, slot: 2, defId: 'return_talisman', tier: 2 },
+      { ring: 1, slot: 0, defId: 'frost_prism', tier: 2 },
+      { ring: 1, slot: 3, defId: 'frost_prism', tier: 2 },
+    ],
+  },
+  {
+    id: 'di_lotus_poison',
+    grade: 'di',
+    name: '青莲墨毒阵',
+    shortName: '青莲墨毒',
+    subtitle: '青木毒莲 · 攻守兼备中阵',
+    description:
+      '中环双[青莲阵盘]护体回血，外环双[墨毒幽莲]对角散播墨毒蚀甲，四子稳守并持续扩散青碧毒莲波。',
+    effectTitle: '青莲蚀墨诀',
+    effectSummary:
+      '[墨毒] 伤害 {+32%}；每 {3.8s} 扩散青碧毒莲波并回复阵眼 {5} [护盾]。',
+    accentColor: '#3d8b5f',
+    ringDirs: [1, -1, 1],
+    placements: [
+      { ring: 1, slot: 2, defId: 'lotus_plate', tier: 2 },
+      { ring: 1, slot: 4, defId: 'lotus_plate', tier: 2 },
+      { ring: 2, slot: 0, defId: 'ink_lotus', tier: 2 },
+      { ring: 2, slot: 4, defId: 'ink_lotus', tier: 2 },
+    ],
+  },
+  {
+    id: 'di_twin_phoenix',
+    grade: 'di',
+    name: '双凰照影阵',
+    shortName: '双凰照影',
+    subtitle: '玄凰虚镜 · 炽焰横扫地阵',
+    description:
+      '中环[离火玄凰]与[虚镜幻灵]对角双映，外环[炽焰星轮]配[流星灵枢]炽火连烧，四子成阵且直通[涅槃双凰]仙阵。',
+    effectTitle: '凰焰照影诀',
+    effectSummary:
+      '[灼墨] 伤害 {+30%}；每 {3.6s} 横扫一道赤金凰焰弧灼烧敌群。',
+    accentColor: '#c9542c',
+    ringDirs: [1, -1, 1],
+    placements: [
+      { ring: 1, slot: 0, defId: 'flame_phoenix', tier: 2 },
+      { ring: 1, slot: 3, defId: 'mirror_phantom', tier: 2 },
+      { ring: 2, slot: 2, defId: 'flame_wheel', tier: 2 },
+      { ring: 2, slot: 6, defId: 'meteor_pivot', tier: 2 },
+    ],
+  },
+
+  // ==================== 人阵 (ren · 2~3 子 · 7 座) ====================
+  {
+    id: 'ren_twin_sword',
+    grade: 'ren',
+    name: '双剑破空阵',
+    shortName: '双剑破空',
+    subtitle: '内环双子 · 开局速成剑阵',
+    description:
+      '内环对角双落[青瓷飞剑]，两子即开[对角连携]与双剑破空小阵，前两波即可成型并轻松叠入高阶阵图。',
+    effectTitle: '双剑破空',
+    effectSummary:
+      '[剑气] 伤害 {+18%}；每 {3.8s} 齐射 {4} 道青瓷剑影。',
+    accentColor: '#2f8f83',
+    ringDirs: [1, -1, 1],
+    placements: [
+      { ring: 0, slot: 0, defId: 'celadon_sword', tier: 1 },
+      { ring: 0, slot: 2, defId: 'celadon_sword', tier: 1 },
+    ],
+  },
+  {
+    id: 'ren_yin_yang_yang',
+    grade: 'ren',
+    name: '两仪阳阵',
+    shortName: '两仪阳阵',
+    subtitle: '内环顺转 · 纯阳炽脉强攻',
+    description:
+      '内环对角安放[太极阴核]与[太极阳核]并顺时针运转，阳气盛放增伤破敌；切换内环逆转即刻变阵为[两仪阴阵]！',
+    effectTitle: '纯阳炽脉',
+    effectSummary:
+      '全器灵伤害 {+18%}；每 {3.6s} 迸发阳炎冲击波 [灼墨] 近敌。',
+    accentColor: '#c96f28',
+    ringDirs: [1, -1, 1],
+    requiredRingDirs: { 0: 1 },
+    polarityLabel: '☀ 阳阵 · 内顺↻',
+    placements: [
+      { ring: 0, slot: 0, defId: 'taiji_yin', tier: 1 },
+      { ring: 0, slot: 2, defId: 'taiji_yang', tier: 1 },
+    ],
+  },
+  {
+    id: 'ren_yin_yang_yin',
+    grade: 'ren',
+    name: '两仪阴阵',
+    shortName: '两仪阴阵',
+    subtitle: '内环逆转 · 太阴护脉守阵',
+    description:
+      '与[两仪阳阵]同摆位，只需将内环切换逆时针运转，阳极生阴化作护盾回血守阵，危急时刻切转向即可保命！',
+    effectTitle: '太阴护脉',
+    effectSummary:
+      '[阵眼] 减伤 {15%}；每 {3.8s} 触发太阴护脉（[护盾] {+8}、[回血] {+3} 并 [减速] 周围妖潮）。',
+    accentColor: '#3f628a',
+    ringDirs: [-1, 1, -1],
+    requiredRingDirs: { 0: -1 },
+    polarityLabel: '☽ 阴阵 · 内逆↺',
+    placements: [
+      { ring: 0, slot: 0, defId: 'taiji_yin', tier: 1 },
+      { ring: 0, slot: 2, defId: 'taiji_yang', tier: 1 },
+    ],
+  },
+  {
+    id: 'ren_frost_thunder',
+    grade: 'ren',
+    name: '冰雷初鸣阵',
+    shortName: '冰雷初鸣',
+    subtitle: '邻位双子 · 寒霜引雷小阵',
+    description:
+      '内环相邻落子[玄冰光环]与[紫霄雷印]，两子即可激发冰雷连锁弧，与[四象冰雷]地阵及[四象圣方]天阵层层叠强。',
+    effectTitle: '冰雷初鸣',
+    effectSummary:
+      '[冰雷碎爆] 与 [紫霄雷] 伤害 {+20%}；每 {4.0s} 释放一道冰雷连锁弧。',
+    accentColor: '#4e6eb8',
+    ringDirs: [1, -1, 1],
+    placements: [
+      { ring: 0, slot: 0, defId: 'frost_halo', tier: 1 },
+      { ring: 0, slot: 1, defId: 'violet_thunder', tier: 1 },
+    ],
+  },
+  {
+    id: 'ren_bamboo_ward',
+    grade: 'ren',
+    name: '竹杵镇心阵',
+    shortName: '竹杵镇心',
+    subtitle: '内环固守 · 护盾反震小阵',
+    description:
+      '内环邻位布设[翠竹灵障]与[伏雷镇杵]，竹篱阻敌、雷杵反劈，两子即可稳固阵眼并叠入[涅槃双凰]仙阵。',
+    effectTitle: '竹杵固阵',
+    effectSummary:
+      '[阵眼] 减伤 {10%}，反震与雷杵反击伤害 {+30%}。',
+    accentColor: '#4e8a63',
+    ringDirs: [1, -1, 1],
+    placements: [
+      { ring: 0, slot: 0, defId: 'bamboo_ward', tier: 1 },
+      { ring: 0, slot: 1, defId: 'thunder_pillar', tier: 1 },
+    ],
+  },
+  {
+    id: 'ren_flame_wing',
+    grade: 'ren',
+    name: '双翼折光阵',
+    shortName: '双翼折光',
+    subtitle: '中环三子 · 提速折射小阵',
+    description:
+      '中环以[寒晶折镜]为锋、双[星轨光翼]分列左右，三子大幅提速并强化折射弹幕，无缝衔接[棱镜剑雨]仙阵。',
+    effectTitle: '星翼折光',
+    effectSummary:
+      '全器灵 [提速] {+14%}，[折光] 弹幕伤害 {+18%}。',
+    accentColor: '#468899',
+    ringDirs: [1, -1, 1],
+    placements: [
+      { ring: 1, slot: 0, defId: 'frost_prism', tier: 1 },
+      { ring: 1, slot: 1, defId: 'star_wing', tier: 1 },
+      { ring: 1, slot: 5, defId: 'star_wing', tier: 1 },
+    ],
+  },
+  {
+    id: 'ren_outer_meteor',
+    grade: 'ren',
+    name: '双星巡天阵',
+    shortName: '双星巡天',
+    subtitle: '外环双星 · 炽星轰炸小阵',
+    description:
+      '外环南北对角各落一枚[流星灵枢]，两子即召双星巡天轰炸，可与[六合星芒]或[能量涌泉]天阵叠加倍增流星雨。',
+    effectTitle: '双星陨落',
+    effectSummary:
+      '[流星] 伤害 {+20%}；每 {4.2s} 额外降下 {2} 颗流星轰炸敌群。',
+    accentColor: '#c25236',
+    ringDirs: [1, -1, 1],
+    placements: [
+      { ring: 2, slot: 0, defId: 'meteor_pivot', tier: 1 },
+      { ring: 2, slot: 4, defId: 'meteor_pivot', tier: 1 },
     ],
   },
 ];

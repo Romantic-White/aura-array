@@ -419,7 +419,7 @@ export function renderFormationSnapshotToCanvas(
 
 function drawPillGroup(
   ctx: CanvasRenderingContext2D,
-  items: Array<{ text: string; color: string }>,
+  items: Array<{ text: string; color: string; featured?: boolean }>,
   startX: number,
   startY: number,
   maxWidth: number,
@@ -444,9 +444,9 @@ function drawPillGroup(
       cy += pillH + gapY;
     }
 
-    ctx.fillStyle = 'rgba(251, 247, 239, 0.92)';
+    ctx.fillStyle = item.featured ? 'rgba(201, 74, 56, 0.14)' : 'rgba(251, 247, 239, 0.92)';
     ctx.strokeStyle = item.color;
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = item.featured ? 1.8 : 1.4;
     ctx.beginPath();
     ctx.roundRect(cx, cy, pw, pillH, 13);
     ctx.fill();
@@ -622,8 +622,25 @@ export function exportRunSharePoster(entry: LeaderboardRunEntry, rank?: number):
   ctx.fillText('已启阵法与套装', rx, cursorY);
   cursorY += 12;
 
-  const badgeItems: Array<{ text: string; color: string }> = [
-    ...entry.activeGeoNames.map((n) => ({ text: n, color: PALETTE.cinnabar })),
+  const getFormationBadgeStyle = (
+    text: string
+  ): { color: string; featured: boolean; priority: number } => {
+    if (text.startsWith('★仙阵')) return { color: '#9e2b1d', featured: true, priority: 4 };
+    if (text.startsWith('★天阵')) return { color: '#b87a1c', featured: true, priority: 3 };
+    if (text.startsWith('★地阵')) return { color: '#644899', featured: true, priority: 2 };
+    if (text.startsWith('★人阵')) return { color: '#2b7d72', featured: true, priority: 1 };
+    return { color: PALETTE.cinnabar, featured: false, priority: 0 };
+  };
+
+  const geoBadges = entry.activeGeoNames
+    .map((n) => {
+      const style = getFormationBadgeStyle(n);
+      return { text: n, color: style.color, featured: style.featured, priority: style.priority };
+    })
+    .sort((a, b) => b.priority - a.priority);
+
+  const badgeItems: Array<{ text: string; color: string; featured?: boolean }> = [
+    ...geoBadges.map(({ text, color, featured }) => ({ text, color, featured })),
     ...entry.activeTraitNames.map((n) => ({ text: n, color: PALETTE.celadon })),
   ];
   if (badgeItems.length === 0) {

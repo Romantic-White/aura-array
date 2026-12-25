@@ -225,6 +225,7 @@ export type PassiveId =
   | 'bounty_kill'
   | 'thunder_chain'
   | 'shield_thorns'
+  | 'shop_expand'
   // 5 infinite endless array seals (maxStacks: 999)
   | 'endless_power'
   | 'endless_haste'
@@ -359,11 +360,26 @@ export interface PreviewSynergyVisual {
   deltaBadges?: string[];
 }
 
+export type FormationGrade = 'ren' | 'di' | 'tian' | 'xian';
+
+export interface ActiveImmortalFormation {
+  presetId: string;
+  grade: FormationGrade;
+  name: string;
+  shortName: string;
+  effectTitle: string;
+  effectSummary: string;
+  accentColor: string;
+  requiredCount: number;
+  polarityLabel?: string;
+}
+
 export interface ActiveSynergySnapshot {
   // New tiered school/role sets + modular geometric formations + dual-ring intersections
   schools: Record<SchoolTrait, TraitActiveState>;
   roles: Record<RoleTrait, TraitActiveState>;
   geo: Record<GeoFormationId, GeoActiveState>;
+  immortalFormations?: ActiveImmortalFormation[];
   adjacencyPairs: Array<{ ring: RingIndex; slotA: number; slotB: number }>;
   incompleteQuadrants: Array<{ ring: RingIndex; slots: number[]; missingSlot: number }>;
   twoRingPreviews: TwoRingPreview[];
@@ -405,6 +421,10 @@ export interface ActiveSynergySnapshot {
   hasYin: boolean;
   hasYang: boolean;
 }
+
+export type SynergySummary = ActiveSynergySnapshot & {
+  immortalFormations: ActiveImmortalFormation[];
+};
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -740,10 +760,19 @@ export interface GalleryPlacement {
 
 export interface GalleryPreset {
   id: string;
+  grade: FormationGrade;
   name: string;
+  shortName: string;
   subtitle: string;
   description: string;
+  effectTitle: string;
+  effectSummary: string;
+  accentColor: string;
   ringDirs: [RingDirection, RingDirection, RingDirection];
+  /** Optional required rotation direction per ring (1 = 顺时针, -1 = 逆时针). Omitted rings accept either direction. */
+  requiredRingDirs?: Partial<Record<0 | 1 | 2, 1 | -1>>;
+  /** Optional concise polarity badge, e.g. '☀ 阳阵 · 内顺↻' or '☽ 阴阵 · 内逆↺' */
+  polarityLabel?: string;
   placements: GalleryPlacement[];
 }
 
@@ -819,7 +848,7 @@ export interface GameState {
   particles: Particle[];
   callouts: FloatingCallout[];
 
-  synergy: ActiveSynergySnapshot;
+  synergy: SynergySummary;
 
   pendingSpawns: Array<{
     time: number;

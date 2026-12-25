@@ -1,3 +1,4 @@
+import { GALLERY_PRESETS } from '../data/gallery.ts';
 import { META_UPGRADES, getMetaUpgradeCost } from '../data/metaUpgrades.ts';
 import {
   APP_VERSION,
@@ -27,20 +28,62 @@ import {
   PASSIVE_DEFS,
   getWaveDef,
 } from '../data/waves.ts';
+import { setPlacementGuide } from '../render/canvasRenderer.ts';
 import { exportFormationPoster } from '../render/posterExporter.ts';
 import { exportRunSharePoster } from '../render/sharePoster.ts';
 import { getSpiritIconDataUrl } from '../render/spiritGlyphs.ts';
 import { AuraArrayEngine } from '../sim/engine.ts';
 import { canAffordAnyMetaUpgrade, countTotalUpgradeLevels } from '../storage/meta.ts';
 import {
+  clearFollowedPresets,
   clearWishlist,
+  loadFollowedPresets,
   loadWishlist,
+  removeFollowedPreset,
   toggleWishlistSpirit,
 } from '../storage/wishlist.ts';
-import type { EnemyKind, PassiveId, RingIndex, SlotRef, SpiritInstance } from '../types/game.ts';
+import type {
+  EnemyKind,
+  PassiveId,
+  RingIndex,
+  SlotRef,
+  SpiritId,
+  SpiritInstance,
+} from '../types/game.ts';
 import { CodexModalController, type CodexTabId } from './codexModal.ts';
 import { LeaderboardModalController } from './leaderboardModal.ts';
 import { renderRichText } from './richText.ts';
+
+type FormationGradeKey = 'ren' | 'di' | 'tian' | 'xian';
+
+const GRADE_META: Record<FormationGradeKey, { char: string; label: string; rank: number }> = {
+  ren: { char: '人', label: '人阵', rank: 1 },
+  di: { char: '地', label: '地阵', rank: 2 },
+  tian: { char: '天', label: '天阵', rank: 3 },
+  xian: { char: '仙', label: '仙阵', rank: 4 },
+};
+
+function resolveGradeKey(item: {
+  grade?: FormationGradeKey;
+  requiredCount?: number;
+  placements?: readonly unknown[];
+}): FormationGradeKey {
+  if (item.grade === 'ren' || item.grade === 'di' || item.grade === 'tian' || item.grade === 'xian') {
+    return item.grade;
+  }
+  const n = item.requiredCount ?? item.placements?.length ?? 0;
+  if (n <= 3) return 'ren';
+  if (n <= 5) return 'di';
+  if (n <= 11) return 'tian';
+  return 'xian';
+}
+
+function getPolarityBadge(label?: string): { text: string; tone: 'yang' | 'yin' | 'dual' } | null {
+  if (!label) return null;
+  if (label.includes('阳')) return { text: '☀ 阳', tone: 'yang' };
+  if (label.includes('阴')) return { text: '☽ 阴', tone: 'yin' };
+  return { text: '☯ 顺逆', tone: 'dual' };
+}
 import { SaveModalController } from './saveModal.ts';
 
 export interface HudCallbacks {
@@ -70,6 +113,8 @@ export class HudController {
   private lastEssenceVal = -1;
   private lastCtaText = '';
   private lastCtaSubText = '';
+  private hoveredShopDefId: SpiritId | null = null;
+  private elShopCapPill: HTMLSpanElement | null = null;
 
   // Static DOM references
   private readonly elTopBar = document.getElementById('top-bar')!;
@@ -137,7 +182,11 @@ export class HudController {
     this.codexModal = new CodexModalController(
       () => this.closeCodex(),
       () => this.engine.audio.playClick(),
-      () => this.syncShopAndMerge()
+      () => {
+        this.updateCanvasPlacementGuide();
+        this.syncRingDirControls();
+        this.syncShopAndMerge();
+      }
     );
     this.leaderboardModal = new LeaderboardModalController(
       () => this.closeLeaderboard(),
@@ -158,7 +207,16 @@ export class HudController {
       '凑 {3} 个同名免费 [三合一]（省灵石且返 {+1} 石）· 或选中花 [灵石] 直升'
     );
     this.bindStaticEvents();
+    this.updateCanvasPlacementGuide();
     this.sync(true);
+  }
+
+  private updateCanvasPlacementGuide(): void {
+    setPlacementGuide({
+      followedPresetIds: loadFollowedPresets(),
+      activeDefId: this.hoveredShopDefId,
+      dragPos: null,
+    });
   }
 
   private openCodex(tab: CodexTabId = 'formations'): void {
@@ -886,29 +944,63 @@ export class HudController {
 
   private syncRingDirControls(): void {
     const s = this.engine.state;
+    const followedPresets = loadFollowedPresets();
+
+    // Check if any followed preset requires a specific ring direction that currently mismatches
+    const ringDirNeed = new Map<RingIndex, { reqDir: 1 | -1; presetName: string }>();
+    for (const pid of followedPresets) {
+      const preset = GALLERY_PRESETS.find((p) => p.id === pid);
+      const reqDirs = (preset as { requiredRingDirs?: Partial<Record<0 | 1 | 2, 1 | -1>> } | undefined)
+        ?.requiredRingDirs;
+      if (!preset || !reqDirs) continue;
+      for (const rIdx of [0, 1, 2] as RingIndex[]) {
+        const req = reqDirs[rIdx];
+        if (req && s.rings[rIdx].dir !== req && !ringDirNeed.has(rIdx)) {
+          ringDirNeed.set(rIdx, {
+            reqDir: req,
+            presetName: preset.shortName || preset.name,
+          });
+        }
+      }
+    }
+
     this.elRingDirControls.innerHTML = '';
     for (let i = 0; i < 3; i++) {
       const rIdx = i as RingIndex;
       const cfg = RING_CONFIGS[rIdx];
       const ring = s.rings[rIdx];
       const count = ring.slots.filter((x) => x !== null).length;
+      const need = ringDirNeed.get(rIdx);
 
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'ring-dir-btn';
+      btn.className = `ring-dir-btn${need ? ' needs-dir-flip' : ''}`;
       if (s.mode === 'play' && s.tutorialStep === 3 && rIdx === 0) {
         btn.classList.add('tutorial-spotlight');
       }
-      btn.dataset.tip = `点击切换${cfg.name}旋转方向（逆向触发快交爆发，同向触发锁轨集火）`;
+      btn.dataset.tip = need
+        ? `已关注「${need.presetName}」需将${cfg.name}切为${need.reqDir === 1 ? '顺时针 ↻' : '逆时针 ↺'}方可激发专属绝技！`
+        : `点击切换${cfg.name}旋转方向（逆向触发快交爆发，同向触发锁轨集火）`;
 
       const left = document.createElement('span');
       left.textContent = `${cfg.name} (${count}/${cfg.slotCount})`;
 
+      const rightWrap = document.createElement('span');
+      rightWrap.className = 'ring-dir-right';
+
+      if (need) {
+        const flipPill = document.createElement('span');
+        flipPill.className = `ring-need-pill ${need.reqDir === 1 ? 'is-yang' : 'is-yin'}`;
+        flipPill.textContent = need.reqDir === 1 ? '需顺↻' : '需逆↺';
+        rightWrap.appendChild(flipPill);
+      }
+
       const right = document.createElement('span');
       right.className = `ring-dir-badge ${ring.dir === 1 ? 'cw' : 'ccw'}`;
       right.textContent = ring.dir === 1 ? '顺时针 ↻' : '逆时针 ↺';
+      rightWrap.appendChild(right);
 
-      btn.append(left, right);
+      btn.append(left, rightWrap);
       btn.addEventListener('click', () => {
         this.engine.toggleRingDirection(rIdx);
         this.sync();
@@ -960,13 +1052,76 @@ export class HudController {
     const activeTraitCount =
       SCHOOL_ORDER.filter((id) => syn.schools[id].tier >= 2).length +
       ROLE_ORDER.filter((id) => syn.roles[id].tier >= 2).length;
+    const activeImmortals = [...(syn.immortalFormations ?? [])].sort(
+      (a, b) =>
+        GRADE_META[resolveGradeKey(b as { grade?: FormationGradeKey; requiredCount?: number })].rank -
+        GRADE_META[resolveGradeKey(a as { grade?: FormationGradeKey; requiredCount?: number })].rank
+    );
 
+    const baseSummary =
+      activeImmortals.length > 0
+        ? `品${activeImmortals.length} · 阵${activeGeoCount}/6 · 套${activeTraitCount}/10`
+        : `阵${activeGeoCount}/6 · 套${activeTraitCount}/10`;
     this.elSynergyAmpHint.textContent =
-      ampPct > 100
-        ? `阵法 ${activeGeoCount}/6 · 套装 ${activeTraitCount}/10 · 增幅 ${ampPct}%`
-        : `阵法 ${activeGeoCount}/6 · 套装 ${activeTraitCount}/10`;
+      ampPct > 100 ? `${baseSummary} · ${ampPct}%` : baseSummary;
 
     this.elSynergyBadges.innerHTML = '';
+
+    // 0. Active Graded Formations (仙 → 天 → 地 → 人, stackable!) at the very top!
+    if (activeImmortals.length > 0) {
+      const immGrp = document.createElement('div');
+      immGrp.className = 'synergy-group-label is-immortal-label';
+      immGrp.textContent = `已启品阶阵法（${activeImmortals.length} 阵叠加）`;
+      this.elSynergyBadges.appendChild(immGrp);
+
+      for (const imm of activeImmortals) {
+        const gKey = resolveGradeKey(imm as { grade?: FormationGradeKey; requiredCount?: number });
+        const gMeta = GRADE_META[gKey];
+        const polarityLabel = (imm as { polarityLabel?: string }).polarityLabel;
+        const polBadge = getPolarityBadge(polarityLabel);
+
+        const card = document.createElement('div');
+        card.className = `synergy-item is-active is-immortal is-grade-${gKey}`;
+        card.style.setProperty('--syn-color', imm.accentColor);
+        card.dataset.tip = `${imm.name}（${gMeta.label}${polarityLabel ? ` · ${polarityLabel}` : ''} · ${imm.effectTitle}）：${imm.effectSummary.replace(/[\[\]{}]/g, '')}｜可多阵同时叠加；需保留全部 ${imm.requiredCount} 枚核心器灵，余位再增他器不变，撤减任一必需器灵即停。`;
+
+        const top = document.createElement('div');
+        top.className = 'synergy-row-top';
+
+        const left = document.createElement('span');
+        left.className = 'immortal-title-wrap';
+
+        const seal = document.createElement('span');
+        seal.className = `grade-seal grade-${gKey}`;
+        seal.textContent = gMeta.char;
+
+        const name = document.createElement('span');
+        name.className = 'synergy-name';
+        name.textContent = imm.shortName || imm.name;
+        name.style.color = imm.accentColor;
+
+        left.append(seal, name);
+        if (polBadge) {
+          const polEl = document.createElement('span');
+          polEl.className = `polarity-pill is-${polBadge.tone} is-xs`;
+          polEl.textContent = polBadge.text;
+          left.appendChild(polEl);
+        }
+
+        const effTag = document.createElement('span');
+        effTag.className = 'immortal-effect-pill';
+        effTag.textContent = imm.effectTitle;
+
+        top.append(left, effTag);
+
+        const sub = document.createElement('div');
+        sub.className = 'synergy-sub';
+        renderRichText(sub, imm.effectSummary);
+
+        card.append(top, sub);
+        this.elSynergyBadges.appendChild(card);
+      }
+    }
 
     interface TraitCardData {
       kind: 'school' | 'role';
@@ -1506,8 +1661,31 @@ export class HudController {
     this.elBtnReroll.textContent = `换一批 (-${rerollCost})`;
     this.elBtnReroll.disabled = !canEdit || s.essence < rerollCost;
 
+    // Shop 3~6 dynamic capacity pill + adaptive 1-col (<=3) vs 2-col (4~6) layout
+    const shopCap =
+      typeof this.engine.getShopSlotCount === 'function'
+        ? this.engine.getShopSlotCount()
+        : Math.max(3, s.shop.length);
+    if (!this.elShopCapPill) {
+      const shopTitleEl = document.querySelector<HTMLElement>('.dock-shop .dock-title');
+      if (shopTitleEl) {
+        const pill = document.createElement('span');
+        pill.className = 'shop-cap-pill';
+        shopTitleEl.appendChild(pill);
+        this.elShopCapPill = pill;
+      }
+    }
+    if (this.elShopCapPill) {
+      this.elShopCapPill.textContent = `${shopCap}/6格`;
+      this.elShopCapPill.dataset.tip = `当前招募商坊共有 ${shopCap} 个摊位（可在道韵修行与波次奇遇中扩充至最多 6 格）`;
+    }
+
+    const isExpandedShop = s.shop.length >= 4;
+    this.elShopOffers.classList.toggle('is-expanded', isExpandedShop);
+
     this.elShopOffers.innerHTML = '';
     const wishlist = loadWishlist();
+    const followedPresets = loadFollowedPresets();
     const wishSet = new Set(wishlist);
 
     let highlightedShop = false;
@@ -1516,7 +1694,7 @@ export class HudController {
       const isWished = !offer.purchased && wishSet.has(offer.defId);
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `shop-card${offer.tier >= 2 && !offer.purchased ? ' is-tier2' : ''}${isWished ? ' is-wishlisted' : ''}`;
+      btn.className = `shop-card${offer.tier >= 2 && !offer.purchased ? ' is-tier2' : ''}${isWished ? ' is-wishlisted' : ''}${isExpandedShop ? ' is-compact' : ''}`;
       const affordable = canEdit && !offer.purchased && s.essence >= offer.cost;
       const shortage = !offer.purchased && s.essence < offer.cost ? offer.cost - s.essence : 0;
       btn.disabled = !affordable;
@@ -1527,7 +1705,7 @@ export class HudController {
       const schoolDef = SCHOOL_SET_DEFS[def.school];
       const roleDef = ROLE_SET_DEFS[def.role];
       const nextUpgCost = Math.ceil(def.cost * (offer.tier === 1 ? 3.0 : 6.5));
-      btn.dataset.tip = `${isWished ? '★ 关注目标 · ' : ''}${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${schoolDef.name}·${roleDef.name}）：${def.description} 招募花费 ${offer.cost} 灵石；套装计 ${getSpiritSetWeight(offer.tier)} 件（Ⅲ阶计 2 件）；凑 3 同名免费三合一返 +1 石，或花 ${nextUpgCost} 灵石直升。`;
+      btn.dataset.tip = `${isWished ? '★ 已关注目标 · ' : ''}${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${schoolDef.name}·${roleDef.name}）：${def.description} 招募花费 ${offer.cost} 灵石；套装计 ${getSpiritSetWeight(offer.tier)} 件（Ⅲ阶计 2 件）；凑 3 同名免费三合一返 +1 石，或花 ${nextUpgCost} 灵石直升。`;
 
       const img = document.createElement('img');
       img.src = getSpiritIconDataUrl(offer.defId, offer.tier);
@@ -1576,12 +1754,14 @@ export class HudController {
         if (isWished) {
           const wishBadge = document.createElement('em');
           wishBadge.className = 'shop-wish-badge';
-          wishBadge.textContent = '★ 关注目标';
+          wishBadge.textContent = isExpandedShop ? '★ 关注' : '★ 已关注';
           roleLine.appendChild(wishBadge);
         }
-        const roleSpan = document.createElement('span');
-        renderRichText(roleSpan, def.shortRole);
-        roleLine.appendChild(roleSpan);
+        if (!isExpandedShop || !comboHint) {
+          const roleSpan = document.createElement('span');
+          renderRichText(roleSpan, def.shortRole);
+          roleLine.appendChild(roleSpan);
+        }
         if (comboHint) {
           const comboEl = document.createElement('em');
           comboEl.className = 'shop-combo-tag';
@@ -1597,27 +1777,125 @@ export class HudController {
       if (offer.purchased) {
         priceCol.innerHTML = `<span class="shop-card-cost">—</span>`;
       } else if (shortage > 0) {
-        priceCol.innerHTML = `<span class="shop-card-cost">◆ ${offer.cost}</span><span class="shop-short-tag">差${shortage}石</span>`;
+        priceCol.innerHTML = `<span class="shop-card-cost">◆${offer.cost}</span><span class="shop-short-tag">差${shortage}</span>`;
       } else {
-        priceCol.innerHTML = `<span class="shop-card-cost">◆ ${offer.cost}</span><span class="shop-buy-label">招募</span>`;
+        priceCol.innerHTML = `<span class="shop-card-cost">◆${offer.cost}</span><span class="shop-buy-label">招募</span>`;
       }
 
       btn.append(img, info, priceCol);
+
+      if (!offer.purchased) {
+        btn.addEventListener('pointerenter', () => {
+          this.hoveredShopDefId = offer.defId;
+          this.updateCanvasPlacementGuide();
+        });
+        btn.addEventListener('pointerleave', () => {
+          if (this.hoveredShopDefId === offer.defId) {
+            this.hoveredShopDefId = null;
+            this.updateCanvasPlacementGuide();
+          }
+        });
+      }
+
       btn.addEventListener('click', () => {
+        this.hoveredShopDefId = null;
+        this.updateCanvasPlacementGuide();
         this.engine.buyShopOffer(offer.id);
         this.sync();
       });
       this.elShopOffers.appendChild(btn);
     }
 
-    // Bottom One-Click Wishlist Quick-Remove Strip (#shop-wishlist-bar)
-    this.elShopWishlistBar.classList.toggle('is-hidden', wishlist.length === 0);
+    // Bottom Follow Bar (#shop-wishlist-bar): Followed Graded Formations (with progress & polarity hint) + Spirits
+    const hasAnyFollowed = followedPresets.length > 0 || wishlist.length > 0;
+    this.elShopWishlistBar.classList.toggle('is-hidden', !hasAnyFollowed);
     this.elShopWishlistBar.innerHTML = '';
-    if (wishlist.length > 0) {
+    if (hasAnyFollowed) {
+      const activeImmortalSet = new Set((s.synergy.immortalFormations ?? []).map((x) => x.presetId));
+
+      if (followedPresets.length > 0) {
+        const presetsRow = document.createElement('div');
+        presetsRow.className = 'wish-presets-row';
+
+        for (const pid of followedPresets) {
+          const preset = GALLERY_PRESETS.find((p) => p.id === pid);
+          if (!preset) continue;
+          const gKey = resolveGradeKey(
+            preset as { grade?: FormationGradeKey; placements: readonly unknown[] }
+          );
+          const gMeta = GRADE_META[gKey];
+          const total = preset.placements.length;
+          let matched = 0;
+          const missingDesc: string[] = [];
+          for (const pl of preset.placements) {
+            const cur = s.rings[pl.ring].slots[pl.slot];
+            if (cur && cur.defId === pl.defId) {
+              matched += 1;
+            } else {
+              missingDesc.push(`${RING_CONFIGS[pl.ring].name}${pl.slot + 1}位:${SPIRIT_MAP[pl.defId].name}`);
+            }
+          }
+
+          const reqDirs = (preset as { requiredRingDirs?: Partial<Record<0 | 1 | 2, 1 | -1>> })
+            .requiredRingDirs;
+          const wrongDirs: string[] = [];
+          if (reqDirs) {
+            for (const rIdx of [0, 1, 2] as RingIndex[]) {
+              const req = reqDirs[rIdx];
+              if (req && s.rings[rIdx].dir !== req) {
+                wrongDirs.push(`${RING_CONFIGS[rIdx].name}需${req === 1 ? '顺↻' : '逆↺'}`);
+              }
+            }
+          }
+
+          const isLit = activeImmortalSet.has(pid) || (matched === total && wrongDirs.length === 0);
+          const needsDirOnly = !isLit && matched === total && wrongDirs.length > 0;
+
+          const pillBtn = document.createElement('button');
+          pillBtn.type = 'button';
+          pillBtn.className = `wish-preset-pill is-grade-${gKey}${isLit ? ' is-complete' : needsDirOnly ? ' is-need-dir' : ''}`;
+          pillBtn.dataset.followedPresetId = pid;
+          pillBtn.dataset.tip = isLit
+            ? `${preset.name}（${gMeta.label} · 已启阵！）点击取消关注该阵法`
+            : needsDirOnly
+              ? `${preset.name}（${gMeta.label} · 器灵已摆齐！）只需在左上角切换转向：${wrongDirs.join('、')} 即可立刻启阵；点击取消关注`
+              : `${preset.name}（${gMeta.label} · 进度 ${matched}/${total}）｜仍缺：${missingDesc.slice(0, 6).join('、')}${missingDesc.length > 6 ? '…' : ''}${wrongDirs.length > 0 ? `｜转向：${wrongDirs.join('、')}` : ''}｜点击取消关注`;
+
+          const seal = document.createElement('span');
+          seal.className = `grade-seal grade-${gKey} is-xs`;
+          seal.textContent = gMeta.char;
+
+          const text = document.createElement('span');
+          text.textContent = isLit
+            ? `${preset.shortName} 已启`
+            : needsDirOnly
+              ? `${preset.shortName} 摆齐·切转向`
+              : `${preset.shortName} ${matched}/${total}`;
+
+          const closeX = document.createElement('span');
+          closeX.className = 'wish-preset-x';
+          closeX.textContent = '×';
+
+          pillBtn.append(seal, text, closeX);
+          pillBtn.addEventListener('click', () => {
+            this.engine.audio.playClick();
+            removeFollowedPreset(pid);
+            this.updateCanvasPlacementGuide();
+            this.syncRingDirControls();
+            this.syncShopAndMerge();
+          });
+          presetsRow.appendChild(pillBtn);
+        }
+        this.elShopWishlistBar.appendChild(presetsRow);
+      }
+
+      const spiritsRow = document.createElement('div');
+      spiritsRow.className = 'wish-spirits-row';
+
       const label = document.createElement('span');
       label.className = 'wish-bar-label';
       label.textContent = '★ 关注';
-      label.dataset.tip = '已关注器灵：商坊刷出时会鎏金高亮，点击下方小图标可立刻取消关注';
+      label.dataset.tip = '已关注器灵：商坊刷出时会鎏金高亮，点击小图标可立刻取消关注';
 
       const iconsWrap = document.createElement('div');
       iconsWrap.className = 'wish-bar-icons';
@@ -1641,6 +1919,7 @@ export class HudController {
         chipBtn.addEventListener('click', () => {
           this.engine.audio.playClick();
           toggleWishlistSpirit(spId);
+          this.updateCanvasPlacementGuide();
           this.syncShopAndMerge();
         });
         iconsWrap.appendChild(chipBtn);
@@ -1651,14 +1930,18 @@ export class HudController {
       clearBtn.id = 'btn-wishlist-clear';
       clearBtn.className = 'wish-clear-btn';
       clearBtn.textContent = '清空';
-      clearBtn.dataset.tip = '一键清空全部关注器灵';
+      clearBtn.dataset.tip = '一键清空全部已关注的阵法与器灵';
       clearBtn.addEventListener('click', () => {
         this.engine.audio.playClick();
         clearWishlist();
+        clearFollowedPresets();
+        this.updateCanvasPlacementGuide();
+        this.syncRingDirControls();
         this.syncShopAndMerge();
       });
 
-      this.elShopWishlistBar.append(label, iconsWrap, clearBtn);
+      spiritsRow.append(label, iconsWrap, clearBtn);
+      this.elShopWishlistBar.appendChild(spiritsRow);
     }
   }
 

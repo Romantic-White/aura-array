@@ -8,6 +8,7 @@ export type MetaUpgradeId =
   | 'synergy_mastery'
   | 'thunder_attune'
   | 'fortune_shop'
+  | 'shop_slots'
   | 'opening_relic';
 
 export interface MetaUpgradeDef {
@@ -103,6 +104,18 @@ export const META_UPGRADES: MetaUpgradeDef[] = [
     summary: '商坊直出 [二阶] 器灵概率 {+10%} / 级，换一批费用 {-1}。',
     effectText: (lv) =>
       lv === 0 ? '未修行' : `[二阶] 直出 {+${lv * 10}%} · 刷新减费 {${Math.min(1, lv)}}`,
+  },
+  {
+    id: 'shop_slots',
+    name: '广纳商坊',
+    seal: '扩',
+    category: '机缘',
+    maxLevel: 3,
+    costs: [18, 36, 62],
+    accent: PALETTE.gold,
+    summary: '每级商坊招募槽位 {+1}（最高 {6} 格），更快凑齐心仪仙阵。',
+    effectText: (lv) =>
+      lv === 0 ? '未修行' : `招募槽位 {+${lv}}（开局 {${Math.min(6, 3 + lv)}} 格）`,
   },
   {
     id: 'opening_relic',
