@@ -4,6 +4,7 @@ import { CanvasRenderer, type DragVisualState } from './render/canvasRenderer.ts
 import { AuraArrayEngine } from './sim/engine.ts';
 import type { SlotRef, SpiritInstance } from './types/game.ts';
 import { HudController } from './ui/hud.ts';
+import { initGameTooltip } from './ui/tooltip.ts';
 import { TutorialOverlay } from './ui/tutorialOverlay.ts';
 
 interface ActivePointerDrag {
@@ -25,6 +26,7 @@ function bootstrap(): void {
   const audio = new AudioSynth();
   const engine = new AuraArrayEngine(audio);
   const renderer = new CanvasRenderer(canvas);
+  initGameTooltip();
 
   let activeDrag: ActivePointerDrag | null = null;
   let suppressClickUntil = 0;

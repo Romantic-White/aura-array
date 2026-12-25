@@ -1702,6 +1702,77 @@ body {
   box-shadow: 0 4px 16px rgba(201, 74, 56, 0.36);
 }
 
+/* ==================== Xuan-Paper Custom Tooltip ==================== */
+.game-tooltip {
+  position: fixed;
+  z-index: 90;
+  max-width: 296px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(197, 144, 50, 0.58);
+  background: linear-gradient(165deg, #fdf9f0 0%, #f6eddc 100%);
+  color: var(--ink);
+  box-shadow:
+    0 10px 26px rgba(32, 24, 16, 0.2),
+    inset 0 0 0 1px rgba(255, 253, 247, 0.8),
+    inset 0 2px 0 rgba(201, 74, 56, 0.42);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px) scale(0.985);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  word-break: break-word;
+}
+
+.game-tooltip[data-placement="bottom"] {
+  transform: translateY(-4px) scale(0.985);
+}
+
+.game-tooltip.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.game-tooltip-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-serif);
+  font-size: 13px;
+  font-weight: 700;
+  color: #261e17;
+  padding-bottom: 5px;
+  margin-bottom: 5px;
+  border-bottom: 1px dashed rgba(197, 144, 50, 0.42);
+  line-height: 1.3;
+}
+
+.game-tooltip-body {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.52;
+  color: #463d34;
+}
+
+.game-tooltip-simple {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-serif);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #2b231b;
+}
+
+.game-tooltip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--cinnabar), var(--gold));
+  box-shadow: 0 0 0 2px rgba(197, 144, 50, 0.22);
+  flex-shrink: 0;
+}
+
 .modal-title {
   margin: 0 0 6px 0;
   font-family: var(--font-serif);

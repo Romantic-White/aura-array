@@ -197,7 +197,7 @@ export class HudController {
       btn.type = 'button';
       btn.className = 'gallery-card';
       btn.dataset.presetId = preset.id;
-      btn.title = preset.description;
+      btn.dataset.tip = `${preset.name}：${preset.description}`;
 
       const name = document.createElement('div');
       name.className = 'gallery-card-name';
@@ -556,7 +556,7 @@ export class HudController {
       if (s.mode === 'play' && s.tutorialStep === 3 && rIdx === 0) {
         btn.classList.add('tutorial-spotlight');
       }
-      btn.title = `点击切换${cfg.name}旋转方向`;
+      btn.dataset.tip = `点击切换${cfg.name}旋转方向`;
 
       const left = document.createElement('span');
       left.textContent = `${cfg.name} (${count}/${cfg.slotCount})`;
@@ -647,7 +647,7 @@ export class HudController {
       const row = document.createElement('div');
       row.className = `synergy-item${item.active ? ' is-active' : ''}`;
       row.style.setProperty('--syn-color', item.def.color);
-      row.title = `${item.def.name}（${item.def.shortRule}）：${item.def.description}`;
+      row.dataset.tip = `${item.def.name}（${item.def.shortRule}）：${item.def.description}`;
 
       const name = document.createElement('span');
       name.className = 'synergy-name';
@@ -685,7 +685,7 @@ export class HudController {
       const def = PASSIVE_DEFS[id];
       const chip = document.createElement('span');
       chip.className = 'passive-chip';
-      chip.title = def.description;
+      chip.dataset.tip = `${def.name}：${def.description}`;
       chip.textContent = stacks > 1 ? `${def.name} ×${stacks}` : def.name;
       this.elPassiveTags.appendChild(chip);
     }
@@ -866,7 +866,7 @@ export class HudController {
         btn.classList.add('tutorial-spotlight');
         highlightedShop = true;
       }
-      btn.title = `${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${CATEGORY_LABELS[def.category].name}）：${def.description}`;
+      btn.dataset.tip = `${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${CATEGORY_LABELS[def.category].name}）：${def.description}`;
 
       const img = document.createElement('img');
       img.src = getSpiritIconDataUrl(offer.defId, offer.tier);
