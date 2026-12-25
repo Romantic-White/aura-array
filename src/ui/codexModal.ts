@@ -358,7 +358,7 @@ export class CodexModalController {
 
         const metaRow = document.createElement('div');
         metaRow.className = 'codex-hover-meta';
-        metaRow.textContent = `${CATEGORY_LABELS[def.category]} · ${RING_CONFIGS[hit.ring].name} · 招募 ${def.cost} 灵石`;
+        metaRow.textContent = `${CATEGORY_LABELS[def.category].name} · ${RING_CONFIGS[hit.ring].name} · 招募 ${def.cost} 灵石`;
         titles.append(nameRow, metaRow);
         head.append(icon, titles);
 
