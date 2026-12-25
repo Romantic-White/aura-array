@@ -318,11 +318,11 @@ export class AuraArrayEngine {
         waveElapsed: s.waveElapsed,
         thunderCooldown: s.thunderCooldown,
         thunderMaxCooldown: s.thunderMaxCooldown,
-        rings: s.rings,
-        bench: s.bench,
-        shop: s.shop,
-        passives: s.passives,
-        draftOptions: s.draftOptions,
+        rings: [s.rings[0], s.rings[1], s.rings[2]],
+        bench: [...s.bench],
+        shop: [...s.shop],
+        passives: { ...s.passives },
+        draftOptions: [...s.draftOptions],
         tutorialStep: s.tutorialStep,
         enemies: s.enemies,
         pendingSpawns: s.pendingSpawns,
@@ -586,9 +586,11 @@ export class AuraArrayEngine {
     s.coreShield = 40;
     this.clearCombatEntities();
 
-    s.rings[0] = { index: 0, angle: -Math.PI / 2, dir: preset.ringDirs[0], slots: Array(4).fill(null) };
-    s.rings[1] = { index: 1, angle: -Math.PI / 2, dir: preset.ringDirs[1], slots: Array(6).fill(null) };
-    s.rings[2] = { index: 2, angle: -Math.PI / 2, dir: preset.ringDirs[2], slots: Array(8).fill(null) };
+    s.rings = [
+      { index: 0, angle: -Math.PI / 2, dir: preset.ringDirs[0], slots: Array(4).fill(null) },
+      { index: 1, angle: -Math.PI / 2, dir: preset.ringDirs[1], slots: Array(6).fill(null) },
+      { index: 2, angle: -Math.PI / 2, dir: preset.ringDirs[2], slots: Array(8).fill(null) },
+    ];
     s.bench = Array(BENCH_SIZE).fill(null);
 
     for (const p of preset.placements) {
