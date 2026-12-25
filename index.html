@@ -15,7 +15,6 @@
       <!-- Top Bar -->
       <header class="top-bar" id="top-bar">
         <div class="top-left">
-          <button type="button" class="icon-btn btn-home" id="btn-home" data-tip="返回首页大厅">首页</button>
           <div class="brand-group">
             <span class="brand-seal" aria-hidden="true">阵</span>
             <span class="brand-title">器灵布阵</span>
@@ -48,14 +47,44 @@
         </div>
 
         <div class="top-right" id="top-right-controls">
-          <button type="button" class="icon-btn" id="btn-speed" data-tip="切换演阵倍速 (快捷键 1/2)">1×</button>
-          <button type="button" class="icon-btn" id="btn-pause" data-tip="暂停或继续 (快捷键 P)">暂停</button>
-          <button type="button" class="icon-btn" id="btn-mute" data-tip="一键开关游戏音效 (快捷键 M)">🔊 音效</button>
-          <button type="button" class="icon-btn btn-accent-gold" id="btn-export" data-tip="导出当前阵图高清宣纸海报 PNG">导出海报</button>
-          <button type="button" class="icon-btn" id="btn-codex" data-tip="打开器灵与阵图百科弹窗（演阵中自动暂停）">图鉴</button>
-          <button type="button" class="icon-btn" id="btn-tutorial" data-tip="重播新手布阵引导">引导</button>
-          <button type="button" class="icon-btn" id="btn-help" data-tip="查看阵法与十重共鸣说明">要诀</button>
-          <button type="button" class="icon-btn" id="btn-restart" data-tip="重新开始一局（弹出二次确认）">重开</button>
+          <div class="top-tempo-group" role="group" aria-label="演阵节奏控制">
+            <button type="button" class="tempo-btn" id="btn-speed" data-tip="切换演阵倍速 (快捷键 1/2)">1×</button>
+            <button type="button" class="tempo-btn" id="btn-pause" data-tip="暂停或继续 (快捷键 P)">暂停</button>
+            <button type="button" class="tempo-btn tempo-btn-audio" id="btn-mute" data-tip="一键开关游戏音效 (快捷键 M)">🔊</button>
+          </div>
+
+          <button type="button" class="top-action-btn btn-codex-featured" id="btn-codex" data-tip="打开器灵与阵图百科弹窗（演阵中自动暂停）">
+            <span class="btn-seal-mini" aria-hidden="true">典</span>
+            <span>图鉴</span>
+          </button>
+
+          <div class="top-more-wrap" id="top-more-wrap">
+            <button type="button" class="top-action-btn btn-top-more" id="btn-top-more" aria-haspopup="true" aria-expanded="false" data-tip="导出海报、玩法要诀、新手引导与重开本局">
+              <span>更多</span>
+              <span class="more-caret" aria-hidden="true">▾</span>
+            </button>
+            <div class="top-more-menu is-hidden" id="top-more-menu" role="menu">
+              <button type="button" class="top-more-item" id="btn-export" role="menuitem" data-tip="导出当前阵图高清宣纸海报 PNG">
+                <span class="more-item-icon" aria-hidden="true">画</span>
+                <span>导出海报</span>
+              </button>
+              <button type="button" class="top-more-item" id="btn-help" role="menuitem" data-tip="查看阵法与十重共鸣说明">
+                <span class="more-item-icon" aria-hidden="true">诀</span>
+                <span>玩法要诀</span>
+              </button>
+              <button type="button" class="top-more-item" id="btn-tutorial" role="menuitem" data-tip="重播新手布阵引导">
+                <span class="more-item-icon" aria-hidden="true">引</span>
+                <span>新手引导</span>
+              </button>
+              <div class="top-more-divider"></div>
+              <button type="button" class="top-more-item is-danger" id="btn-restart" role="menuitem" data-tip="重新开始一局（弹出二次确认）">
+                <span class="more-item-icon is-danger" aria-hidden="true">重</span>
+                <span>重开本局</span>
+              </button>
+            </div>
+          </div>
+
+          <button type="button" class="top-action-btn btn-home-right" id="btn-home" data-tip="暂存当前进度并返回首页大厅">首页</button>
         </div>
       </header>
 

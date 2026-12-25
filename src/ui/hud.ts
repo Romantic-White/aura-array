@@ -34,6 +34,7 @@ export class HudController {
   private metaOpen = false;
   private restartConfirmOpen = false;
   private codexOpen = false;
+  private moreMenuOpen = false;
   private pausedByCodex = false;
   private readonly codexModal: CodexModalController;
   private lastHpText = '';
@@ -65,6 +66,9 @@ export class HudController {
   private readonly elBtnSpeed = document.getElementById('btn-speed') as HTMLButtonElement;
   private readonly elBtnPause = document.getElementById('btn-pause') as HTMLButtonElement;
   private readonly elBtnMute = document.getElementById('btn-mute') as HTMLButtonElement;
+  private readonly elTopMoreWrap = document.getElementById('top-more-wrap')!;
+  private readonly elBtnTopMore = document.getElementById('btn-top-more') as HTMLButtonElement;
+  private readonly elTopMoreMenu = document.getElementById('top-more-menu')!;
   private readonly elBtnExport = document.getElementById('btn-export') as HTMLButtonElement;
   private readonly elBtnCodex = document.getElementById('btn-codex') as HTMLButtonElement;
   private readonly elBtnTutorial = document.getElementById('btn-tutorial') as HTMLButtonElement;
@@ -140,9 +144,29 @@ export class HudController {
     this.syncModal();
   }
 
+  private setMoreMenuOpen(open: boolean): void {
+    this.moreMenuOpen = open;
+    this.elTopMoreMenu.classList.toggle('is-hidden', !open);
+    this.elBtnTopMore.classList.toggle('is-open', open);
+    this.elBtnTopMore.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
   private bindStaticEvents(): void {
+    this.elBtnTopMore.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.engine.audio.playClick();
+      this.setMoreMenuOpen(!this.moreMenuOpen);
+    });
+
+    document.addEventListener('pointerdown', (ev) => {
+      if (this.moreMenuOpen && !this.elTopMoreWrap.contains(ev.target as Node)) {
+        this.setMoreMenuOpen(false);
+      }
+    });
+
     this.elBtnHome.addEventListener('click', () => {
       this.engine.audio.playClick();
+      this.setMoreMenuOpen(false);
       this.closeCodex();
       this.helpOpen = false;
       this.metaOpen = false;
@@ -152,26 +176,32 @@ export class HudController {
     });
 
     this.elBtnSpeed.addEventListener('click', () => {
+      this.setMoreMenuOpen(false);
       this.engine.toggleSpeed();
       this.sync();
     });
     this.elBtnPause.addEventListener('click', () => {
+      this.setMoreMenuOpen(false);
       this.engine.togglePause();
       this.sync();
     });
     this.elBtnMute.addEventListener('click', () => {
+      this.setMoreMenuOpen(false);
       this.engine.audio.toggleMute();
       this.syncTopControls();
     });
     this.elBtnExport.addEventListener('click', () => {
+      this.setMoreMenuOpen(false);
       this.engine.audio.playClick();
       exportFormationPoster(this.engine.state);
     });
     this.elBtnCodex.addEventListener('click', () => {
+      this.setMoreMenuOpen(false);
       this.engine.audio.playClick();
       this.openCodex('formations');
     });
     this.elBtnTutorial.addEventListener('click', () => {
+      this.setMoreMenuOpen(false);
       this.engine.audio.playClick();
       this.closeCodex();
       this.helpOpen = false;
@@ -181,6 +211,7 @@ export class HudController {
       this.sync();
     });
     this.elBtnHelp.addEventListener('click', () => {
+      this.setMoreMenuOpen(false);
       this.engine.audio.playClick();
       this.closeCodex();
       this.metaOpen = false;
@@ -189,6 +220,7 @@ export class HudController {
       this.syncModal();
     });
     this.elBtnRestart.addEventListener('click', () => {
+      this.setMoreMenuOpen(false);
       this.engine.audio.playClick();
       this.closeCodex();
       this.helpOpen = false;
@@ -235,6 +267,10 @@ export class HudController {
   }
 
   handleEscape(): boolean {
+    if (this.moreMenuOpen) {
+      this.setMoreMenuOpen(false);
+      return true;
+    }
     if (this.codexOpen) {
       this.closeCodex();
       return true;
@@ -582,8 +618,10 @@ export class HudController {
     this.elBtnPause.classList.toggle('is-on', s.paused);
 
     const muted = this.engine.audio.isMuted();
-    this.elBtnMute.textContent = muted ? '🔇 静音' : '🔊 音效';
+    this.elBtnMute.textContent = muted ? '🔇' : '🔊';
+    this.elBtnMute.classList.toggle('is-muted', muted);
     this.elBtnMute.classList.toggle('is-on', !muted);
+    this.elBtnMute.dataset.tip = muted ? '当前已静音 · 点击开启音效 (快捷键 M)' : '当前音效开启 · 点击静音 (快捷键 M)';
   }
 
   private syncRingDirControls(): void {
