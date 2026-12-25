@@ -30,7 +30,6 @@ import {
 } from '../data/waves.ts';
 import { setPlacementGuide } from '../render/canvasRenderer.ts';
 import { exportFormationPoster } from '../render/posterExporter.ts';
-import { exportRunSharePoster } from '../render/sharePoster.ts';
 import { getSpiritIconDataUrl } from '../render/spiritGlyphs.ts';
 import { AuraArrayEngine } from '../sim/engine.ts';
 import { canAffordAnyMetaUpgrade, countTotalUpgradeLevels } from '../storage/meta.ts';
@@ -2418,21 +2417,6 @@ export class HudController {
       this.openLeaderboard(s.lastLeaderboardEntry?.id ?? null);
     });
     row.appendChild(lbBtn);
-
-    const posterBtn = document.createElement('button');
-    posterBtn.type = 'button';
-    posterBtn.id = 'btn-settlement-poster';
-    posterBtn.className = 'icon-btn btn-accent-gold';
-    posterBtn.textContent = '生成分享海报 PNG';
-    posterBtn.addEventListener('click', () => {
-      this.engine.audio.playClick();
-      if (s.lastLeaderboardEntry) {
-        exportRunSharePoster(s.lastLeaderboardEntry);
-      } else {
-        exportFormationPoster(this.engine.state);
-      }
-    });
-    row.appendChild(posterBtn);
 
     const homeBtn = document.createElement('button');
     homeBtn.type = 'button';

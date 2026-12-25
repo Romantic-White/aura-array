@@ -233,8 +233,9 @@ export class LeaderboardModalController {
     const posterBtn = document.createElement('button');
     posterBtn.type = 'button';
     posterBtn.id = 'btn-lb-export-poster';
-    posterBtn.className = 'primary-cta cta-compact lb-poster-btn';
-    posterBtn.textContent = '生成分享海报 PNG';
+    posterBtn.className = 'icon-btn lb-poster-btn';
+    posterBtn.textContent = '保存战绩图';
+    posterBtn.dataset.tip = '将本局终阵复盘导出为宣纸战绩图 (PNG)';
     posterBtn.addEventListener('click', () => {
       this.playClick();
       exportRunSharePoster(entry, rank);
