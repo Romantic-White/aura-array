@@ -10,12 +10,15 @@ import { TutorialOverlay } from './ui/tutorialOverlay.ts';
 interface ActivePointerDrag {
   from: SlotRef;
   spirit: SpiritInstance;
+  pointerType: string;
   startX: number;
   startY: number;
   currentX: number;
   currentY: number;
   dragging: boolean;
 }
+
+const TOUCH_DRAG_Y_OFFSET = 34;
 
 function bootstrap(): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
@@ -39,6 +42,7 @@ function bootstrap(): void {
       activeDrag = {
         from: { kind: 'bench', index: benchIndex },
         spirit: sp,
+        pointerType: ev.pointerType,
         startX: ev.clientX,
         startY: ev.clientY,
         currentX: ev.clientX,
@@ -74,6 +78,7 @@ function bootstrap(): void {
     if (ev.button !== 0) return;
     if (engine.state.mode === 'title') return;
 
+    const isTouch = ev.pointerType === 'touch';
     const world = renderer.clientToWorld(ev.clientX, ev.clientY);
 
     // Active combat skill: click anywhere on the battlefield when charged to call down 阵眼天雷!
@@ -85,7 +90,7 @@ function bootstrap(): void {
       }
     }
 
-    const hit = renderer.hitTestRingSlot(engine.state, world.x, world.y);
+    const hit = renderer.hitTestRingSlot(engine.state, world.x, world.y, isTouch);
     if (!hit) {
       if (engine.state.selectedSlot) {
         engine.state.selectedSlot = null;
@@ -99,6 +104,7 @@ function bootstrap(): void {
       activeDrag = {
         from: hit,
         spirit: sp,
+        pointerType: ev.pointerType,
         startX: ev.clientX,
         startY: ev.clientY,
         currentX: ev.clientX,
@@ -112,8 +118,7 @@ function bootstrap(): void {
 
   window.addEventListener('pointermove', (ev) => {
     if (engine.state.mode === 'title') return;
-    const world = renderer.clientToWorld(ev.clientX, ev.clientY);
-    const hit = renderer.hitTestRingSlot(engine.state, world.x, world.y);
+    const isTouch = ev.pointerType === 'touch';
 
     if (activeDrag) {
       activeDrag.currentX = ev.clientX;
@@ -122,6 +127,13 @@ function bootstrap(): void {
         activeDrag.dragging = true;
       }
     }
+
+    const effectiveY =
+      activeDrag?.dragging && activeDrag.pointerType === 'touch'
+        ? ev.clientY - TOUCH_DRAG_Y_OFFSET
+        : ev.clientY;
+    const world = renderer.clientToWorld(ev.clientX, effectiveY);
+    const hit = renderer.hitTestRingSlot(engine.state, world.x, world.y, isTouch);
 
     if (ev.target === canvas || activeDrag?.dragging) {
       if (!sameOptionalSlot(engine.state.hoveredSlot, hit)) {
@@ -154,7 +166,7 @@ function bootstrap(): void {
     }
 
     suppressClickUntil = performance.now() + 90;
-    // Check if dropped onto a bench slot
+    // Check if dropped onto a bench slot (raw finger point)
     const elUnder = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
     const benchEl = elUnder?.closest<HTMLElement>('.bench-slot');
     if (benchEl && benchEl.dataset.benchIndex !== undefined) {
@@ -166,9 +178,11 @@ function bootstrap(): void {
       }
     }
 
-    // Check if dropped onto a ring slot on the canvas
-    const world = renderer.clientToWorld(ev.clientX, ev.clientY);
-    const hit = renderer.hitTestRingSlot(engine.state, world.x, world.y);
+    // Check if dropped onto a ring slot on the canvas (apply touch upward offset so drop matches ghost!)
+    const isTouch = drag.pointerType === 'touch' || ev.pointerType === 'touch';
+    const dropY = isTouch ? ev.clientY - TOUCH_DRAG_Y_OFFSET : ev.clientY;
+    const world = renderer.clientToWorld(ev.clientX, dropY);
+    const hit = renderer.hitTestRingSlot(engine.state, world.x, world.y, isTouch);
     if (hit) {
       engine.moveOrSwapSlots(drag.from, hit);
       engine.state.selectedSlot = null;
@@ -238,7 +252,11 @@ function bootstrap(): void {
 
     let dragVisual: DragVisualState | null = null;
     if (activeDrag?.dragging) {
-      const w = renderer.clientToWorld(activeDrag.currentX, activeDrag.currentY);
+      const visualY =
+        activeDrag.pointerType === 'touch'
+          ? activeDrag.currentY - TOUCH_DRAG_Y_OFFSET
+          : activeDrag.currentY;
+      const w = renderer.clientToWorld(activeDrag.currentX, visualY);
       dragVisual = {
         spirit: activeDrag.spirit,
         from: activeDrag.from,

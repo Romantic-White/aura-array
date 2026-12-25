@@ -628,7 +628,7 @@ export class CanvasRenderer {
   }
 
   private recomputeProjection(): void {
-    if (this.layoutMode === 'play' && this.cssWidth >= 900) {
+    if (this.layoutMode === 'play' && this.cssWidth >= 961) {
       const leftReserve = this.cssWidth >= 1160 ? 238 : 210;
       const rightReserve = this.cssWidth >= 1160 ? 342 : 286;
       const availW = Math.max(320, this.cssWidth - leftReserve - rightReserve);
@@ -637,6 +637,13 @@ export class CanvasRenderer {
       this.centerY = availH * 0.5;
       const minSide = Math.min(availW, availH);
       this.worldScale = (minSide * 0.452) / WORLD_RADIUS;
+    } else if (this.layoutMode === 'play') {
+      // Mobile portrait / compact tablet: maximize short edge so all 3 rings & 18 slots are large and easy to tap
+      this.centerX = this.cssWidth * 0.5;
+      this.centerY = this.cssHeight * 0.525;
+      const minSide = Math.min(this.cssWidth, this.cssHeight);
+      const fillRatio = this.cssWidth < 640 ? 0.495 : 0.48;
+      this.worldScale = (minSide * fillRatio) / WORLD_RADIUS;
     } else if (this.layoutMode === 'gallery') {
       // Center and enlarge formation cleanly inside the Codex live-preview frame (~84% height fill)
       this.centerX = this.cssWidth * 0.5;
@@ -653,8 +660,8 @@ export class CanvasRenderer {
 
   resize(): void {
     const rect = this.canvas.getBoundingClientRect();
-    const w = Math.max(320, Math.floor(rect.width));
-    const h = Math.max(320, Math.floor(rect.height));
+    const w = Math.max(240, Math.floor(rect.width));
+    const h = Math.max(200, Math.floor(rect.height));
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
 
     if (w !== this.cssWidth || h !== this.cssHeight || dpr !== this.dpr) {
@@ -700,8 +707,13 @@ export class CanvasRenderer {
     };
   }
 
-  hitTestRingSlot(state: GameState, worldX: number, worldY: number): SlotRef | null {
-    const hitRadius = 31;
+  hitTestRingSlot(
+    state: GameState,
+    worldX: number,
+    worldY: number,
+    isTouch = false
+  ): SlotRef | null {
+    const hitRadius = isTouch || this.cssWidth < 961 ? 42 : 31;
     let best: SlotRef | null = null;
     let bestDist = hitRadius;
 

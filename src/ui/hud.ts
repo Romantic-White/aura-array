@@ -115,8 +115,14 @@ export class HudController {
   private lastCtaSubText = '';
   private hoveredShopDefId: SpiritId | null = null;
   private elShopCapPill: HTMLSpanElement | null = null;
+  private activeMobileTab: 'shop' | 'synergy' | 'rings' = 'shop';
+  private lastTutorialStepForMobileTab = 0;
 
   // Static DOM references
+  private readonly elStageWrap = document.getElementById('stage-wrap')!;
+  private readonly elMobileTabBar = document.getElementById('mobile-tab-bar')!;
+  private readonly elMobileTabSynergyBadge = document.getElementById('mobile-tab-synergy-badge')!;
+  private readonly elMobileTabRingsDot = document.getElementById('mobile-tab-rings-dot')!;
   private readonly elTopBar = document.getElementById('top-bar')!;
   private readonly elSideLeft = document.getElementById('side-left')!;
   private readonly elSideRight = document.getElementById('side-right')!;
@@ -143,6 +149,9 @@ export class HudController {
   private readonly elBtnSpeed = document.getElementById('btn-speed') as HTMLButtonElement;
   private readonly elBtnPause = document.getElementById('btn-pause') as HTMLButtonElement;
   private readonly elBtnMute = document.getElementById('btn-mute') as HTMLButtonElement;
+  private readonly elBtnMobSpeed = document.getElementById('btn-mob-speed') as HTMLButtonElement;
+  private readonly elBtnMobPause = document.getElementById('btn-mob-pause') as HTMLButtonElement;
+  private readonly elBtnMobMute = document.getElementById('btn-mob-mute') as HTMLButtonElement;
   private readonly elTopMoreWrap = document.getElementById('top-more-wrap')!;
   private readonly elBtnTopMore = document.getElementById('btn-top-more') as HTMLButtonElement;
   private readonly elTopMoreMenu = document.getElementById('top-more-menu')!;
@@ -390,6 +399,28 @@ export class HudController {
       this.engine.audio.toggleMute();
       this.syncTopControls();
     });
+    this.elBtnMobSpeed.addEventListener('click', () => {
+      this.engine.toggleSpeed();
+      this.sync();
+    });
+    this.elBtnMobPause.addEventListener('click', () => {
+      this.engine.togglePause();
+      this.sync();
+    });
+    this.elBtnMobMute.addEventListener('click', () => {
+      this.engine.audio.toggleMute();
+      this.syncTopControls();
+    });
+
+    // Mobile 3-tab bottom drawer switcher
+    this.elMobileTabBar.querySelectorAll<HTMLButtonElement>('[data-mobile-tab-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.mobileTabTarget as 'shop' | 'synergy' | 'rings' | undefined;
+        if (!target || target === this.activeMobileTab) return;
+        this.engine.audio.playClick();
+        this.setMobileTab(target);
+      });
+    });
     this.elBtnExport.addEventListener('click', () => {
       this.setMoreMenuOpen(false);
       this.engine.audio.playClick();
@@ -534,6 +565,16 @@ export class HudController {
     }
   }
 
+  private setMobileTab(tab: 'shop' | 'synergy' | 'rings'): void {
+    this.activeMobileTab = tab;
+    this.elStageWrap.dataset.mobileTab = tab;
+    this.elMobileTabBar
+      .querySelectorAll<HTMLButtonElement>('[data-mobile-tab-target]')
+      .forEach((btn) => {
+        btn.classList.toggle('is-active', btn.dataset.mobileTabTarget === tab);
+      });
+  }
+
   private syncTitleHub(): void {
     const s = this.engine.state;
     const isTitle = s.mode === 'title';
@@ -542,6 +583,7 @@ export class HudController {
     this.elTopBar.classList.toggle('is-hidden', isTitle);
     this.elSideLeft.classList.toggle('is-hidden', isTitle);
     this.elSideRight.classList.toggle('is-hidden', isTitle);
+    this.elMobileTabBar.classList.toggle('is-hidden', isTitle);
 
     if (!isTitle) {
       return;
@@ -870,15 +912,22 @@ export class HudController {
 
     this.elBtnSpeed.textContent = `${s.speedMultiplier}×`;
     this.elBtnSpeed.classList.toggle('is-on', s.speedMultiplier === 2);
+    this.elBtnMobSpeed.textContent = `${s.speedMultiplier}×`;
+    this.elBtnMobSpeed.classList.toggle('is-on', s.speedMultiplier === 2);
 
     this.elBtnPause.textContent = s.paused ? '继续' : '暂停';
     this.elBtnPause.classList.toggle('is-on', s.paused);
+    this.elBtnMobPause.textContent = s.paused ? '继续' : '暂停';
+    this.elBtnMobPause.classList.toggle('is-on', s.paused);
 
     const muted = this.engine.audio.isMuted();
     this.elBtnMute.textContent = muted ? '🔇' : '🔊';
     this.elBtnMute.classList.toggle('is-muted', muted);
     this.elBtnMute.classList.toggle('is-on', !muted);
     this.elBtnMute.dataset.tip = muted ? '当前已静音 · 点击开启音效 (快捷键 M)' : '当前音效开启 · 点击静音 (快捷键 M)';
+    this.elBtnMobMute.textContent = muted ? '🔇' : '🔊';
+    this.elBtnMobMute.classList.toggle('is-muted', muted);
+    this.elBtnMobMute.classList.toggle('is-on', !muted);
   }
 
   private syncWavePreview(): void {
@@ -963,6 +1012,9 @@ export class HudController {
         }
       }
     }
+
+    // Mobile Tab 3 red/gold pulse dot whenever a followed formation needs a ring direction flip
+    this.elMobileTabRingsDot.classList.toggle('is-hidden', ringDirNeed.size === 0);
 
     this.elRingDirControls.innerHTML = '';
     for (let i = 0; i < 3; i++) {
@@ -1057,6 +1109,10 @@ export class HudController {
         GRADE_META[resolveGradeKey(b as { grade?: FormationGradeKey; requiredCount?: number })].rank -
         GRADE_META[resolveGradeKey(a as { grade?: FormationGradeKey; requiredCount?: number })].rank
     );
+
+    const totalActiveMobile = activeImmortals.length + activeGeoCount + activeTraitCount;
+    this.elMobileTabSynergyBadge.textContent = `${totalActiveMobile}`;
+    this.elMobileTabSynergyBadge.classList.toggle('is-hidden', totalActiveMobile === 0);
 
     const baseSummary =
       activeImmortals.length > 0
@@ -1348,6 +1404,15 @@ export class HudController {
     const s = this.engine.state;
     const step = s.mode === 'play' && s.phase === 'prep' ? s.tutorialStep : 0;
     this.elBtnStartWave.classList.toggle('tutorial-spotlight-cta', step === 4);
+
+    // On narrow mobile screens, auto-focus the drawer tab referenced by the active tutorial step
+    if (step !== this.lastTutorialStepForMobileTab) {
+      this.lastTutorialStepForMobileTab = step;
+      if (window.innerWidth <= 960) {
+        if (step === 3) this.setMobileTab('rings');
+        else if (step === 1 || step === 2 || step === 4) this.setMobileTab('shop');
+      }
+    }
   }
 
   private syncPassives(): void {

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <link
       rel="icon"
       type="image/svg+xml"
@@ -65,6 +65,12 @@
               <span class="more-caret" aria-hidden="true">▾</span>
             </button>
             <div class="top-more-menu is-hidden" id="top-more-menu" role="menu">
+              <div class="top-more-mobile-tempo" role="group" aria-label="移动端节奏控制">
+                <button type="button" class="tempo-btn" id="btn-mob-speed">1×</button>
+                <button type="button" class="tempo-btn" id="btn-mob-pause">暂停</button>
+                <button type="button" class="tempo-btn tempo-btn-audio" id="btn-mob-mute">🔊</button>
+              </div>
+              <div class="top-more-divider top-more-mobile-only"></div>
               <button type="button" class="top-more-item" id="btn-top-leaderboard" role="menuitem" data-tip="查看本地 Top 50 仙阵荣耀榜与历史阵型复盘">
                 <span class="more-item-icon" aria-hidden="true">榜</span>
                 <span>仙阵榜</span>
@@ -98,7 +104,7 @@
       </header>
 
       <!-- Main Stage -->
-      <main class="stage-wrap">
+      <main class="stage-wrap" id="stage-wrap" data-mobile-tab="shop">
         <canvas id="game-canvas" class="game-canvas"></canvas>
 
         <!-- Top-Center Boss HP Bar (visible when a giant Ink Boss is active) -->
@@ -116,9 +122,24 @@
         <!-- Top-Center Next-Wave Enemy Preview Pill (visible during Prep Phase) -->
         <div class="wave-preview-bar is-hidden" id="wave-preview-bar" aria-live="polite"></div>
 
+        <!-- Mobile 3-Tab Bottom Drawer Switcher (strictly hidden on desktop > 960px) -->
+        <nav class="mobile-tab-bar is-hidden" id="mobile-tab-bar" aria-label="移动端底部页签">
+          <button type="button" class="mobile-tab-btn is-active" id="btn-mtab-shop" data-mobile-tab-target="shop">
+            <span>招募布阵</span>
+          </button>
+          <button type="button" class="mobile-tab-btn" id="btn-mtab-synergy" data-mobile-tab-target="synergy">
+            <span>阵法套装</span>
+            <span class="mobile-tab-badge is-hidden" id="mobile-tab-synergy-badge">0</span>
+          </button>
+          <button type="button" class="mobile-tab-btn" id="btn-mtab-rings" data-mobile-tab-target="rings">
+            <span>三环转向</span>
+            <span class="mobile-tab-dot is-hidden" id="mobile-tab-rings-dot" aria-label="有阵法需切换转向"></span>
+          </button>
+        </nav>
+
         <!-- Left Floating Panel: Ring Controls + Synergies + Passives -->
         <aside class="side-panel side-left" id="side-left">
-          <section class="paper-card">
+          <section class="paper-card" id="ring-dir-card">
             <div class="card-heading">
               <span>三环转向</span>
               <span class="card-hint">调速寻交汇</span>
@@ -126,7 +147,7 @@
             <div class="ring-dir-list" id="ring-dir-controls"></div>
           </section>
 
-          <section class="paper-card synergy-card">
+          <section class="paper-card synergy-card" id="synergy-card">
             <div class="card-heading">
               <span>阵法与套装</span>
               <span class="card-hint" id="synergy-amp-hint">基础 100%</span>

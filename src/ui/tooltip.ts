@@ -227,6 +227,8 @@ export function initGameTooltip(): void {
   );
 
   document.addEventListener('pointerdown', hide, true);
+  document.addEventListener('touchstart', hide, { capture: true, passive: true });
+  document.addEventListener('touchmove', hide, { capture: true, passive: true });
   document.addEventListener('click', hide, true);
   document.addEventListener('scroll', hide, true);
   window.addEventListener('wheel', hide, { passive: true });
