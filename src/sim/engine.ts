@@ -125,6 +125,7 @@ export class AuraArrayEngine {
   readonly audio: AudioSynth;
   meta: MetaProfile;
   private stashedRun: StashedPlayRun | null = null;
+  private galleryOrigin: 'title' | 'play' = 'title';
 
   constructor(audio: AudioSynth) {
     this.audio = audio;
@@ -147,6 +148,10 @@ export class AuraArrayEngine {
   getActiveRunWave(): number {
     if (this.state.mode === 'play') return this.state.wave;
     return this.stashedRun?.wave ?? 1;
+  }
+
+  getGalleryOrigin(): 'title' | 'play' {
+    return this.galleryOrigin;
   }
 
   buyMetaUpgrade(id: MetaUpgradeId): boolean {
@@ -556,6 +561,7 @@ export class AuraArrayEngine {
     if (mode === 'title') {
       this.enterTitleHub(true);
     } else if (mode === 'gallery') {
+      this.galleryOrigin = this.state.mode === 'play' ? 'play' : 'title';
       this.stashCurrentPlayRunIfActive();
       this.state.mode = 'gallery';
       this.loadGalleryPreset(this.state.activeGalleryId);

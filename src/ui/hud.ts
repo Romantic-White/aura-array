@@ -47,6 +47,8 @@ export class HudController {
 
   private readonly elBtnHome = document.getElementById('btn-home') as HTMLButtonElement;
   private readonly elVersionBadge = document.getElementById('app-version-badge')!;
+  private readonly elTopModeSwitch = document.getElementById('top-mode-switch')!;
+  private readonly elTopRightControls = document.getElementById('top-right-controls')!;
   private readonly elBtnModePlay = document.getElementById('btn-mode-play') as HTMLButtonElement;
   private readonly elBtnModeGallery = document.getElementById('btn-mode-gallery') as HTMLButtonElement;
 
@@ -90,6 +92,7 @@ export class HudController {
   private readonly elGalleryPresets = document.getElementById('gallery-presets')!;
   private readonly elBtnGalleryTargets = document.getElementById('btn-gallery-targets') as HTMLButtonElement;
   private readonly elBtnGalleryExport = document.getElementById('btn-gallery-export') as HTMLButtonElement;
+  private readonly elBtnGalleryHome = document.getElementById('btn-gallery-home') as HTMLButtonElement;
 
   private readonly elModalBackdrop = document.getElementById('modal-backdrop')!;
   private readonly elModalContent = document.getElementById('modal-content')!;
@@ -140,6 +143,13 @@ export class HudController {
     this.elBtnGalleryExport.addEventListener('click', () => {
       this.engine.audio.playClick();
       exportFormationPoster(this.engine.state);
+    });
+    this.elBtnGalleryHome.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.helpOpen = false;
+      this.metaOpen = false;
+      this.engine.enterTitleHub(true);
+      this.sync();
     });
     this.elBtnTutorial.addEventListener('click', () => {
       this.engine.audio.playClick();
@@ -537,6 +547,11 @@ export class HudController {
     const isTitle = s.mode === 'title';
     const isPlay = s.mode === 'play';
     const isGallery = s.mode === 'gallery';
+    const showGallerySwitch = isPlay || (isGallery && this.engine.getGalleryOrigin() === 'play');
+
+    this.elBtnHome.classList.toggle('is-hidden', isGallery);
+    this.elTopModeSwitch.classList.toggle('is-hidden', !showGallerySwitch);
+    this.elTopRightControls.classList.toggle('is-hidden', !isPlay);
 
     this.elBtnModePlay.classList.toggle('is-active', isPlay);
     this.elBtnModeGallery.classList.toggle('is-active', isGallery);
@@ -1227,6 +1242,9 @@ export class HudController {
     sub.textContent = '以历练所得道韵温养灵脉、淬炼器灵，永久生效。';
     titleWrap.append(title, sub);
 
+    const headerRight = document.createElement('div');
+    headerRight.className = 'meta-header-right';
+
     const wallet = document.createElement('div');
     wallet.className = 'meta-wallet';
     wallet.innerHTML = `
@@ -1235,7 +1253,20 @@ export class HudController {
       <span class="meta-wallet-sub">已修 ${lvInfo.current} / ${lvInfo.max} 重</span>
     `;
 
-    header.append(titleWrap, wallet);
+    const closeX = document.createElement('button');
+    closeX.type = 'button';
+    closeX.className = 'meta-close-x';
+    closeX.id = 'btn-meta-close-x';
+    closeX.textContent = '×';
+    closeX.dataset.tip = '关闭道韵修行并返回';
+    closeX.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.metaOpen = false;
+      this.sync(true);
+    });
+
+    headerRight.append(wallet, closeX);
+    header.append(titleWrap, headerRight);
 
     const grid = document.createElement('div');
     grid.className = 'meta-grid';
@@ -1310,15 +1341,35 @@ export class HudController {
     const row = document.createElement('div');
     row.className = 'modal-btn-row meta-footer-row';
 
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.id = 'btn-meta-back';
+    closeBtn.className = 'meta-back-btn';
+    closeBtn.textContent = this.engine.state.mode === 'title' ? '← 返回首页大厅' : '← 返回上一页';
+    closeBtn.addEventListener('click', () => {
+      this.engine.audio.playClick();
+      this.metaOpen = false;
+      this.sync(true);
+    });
+    row.appendChild(closeBtn);
+
     if (this.engine.state.mode === 'title') {
+      const hasActive = this.engine.hasActiveRun();
+      const activeWave = this.engine.getActiveRunWave();
       const startBtn = document.createElement('button');
       startBtn.type = 'button';
       startBtn.className = 'primary-cta cta-compact';
-      startBtn.textContent = '带着新修为 · 开始演阵';
+      startBtn.textContent = hasActive
+        ? `带着新修为 · 继续第 ${activeWave} 波`
+        : '带着新修为 · 开始演阵';
       startBtn.addEventListener('click', () => {
         this.metaOpen = false;
         this.engine.audio.playClick();
-        this.engine.setupNewRun();
+        if (hasActive) {
+          this.engine.resumeActiveRun();
+        } else {
+          this.engine.setupNewRun();
+        }
         this.sync();
       });
       row.appendChild(startBtn);
@@ -1335,17 +1386,6 @@ export class HudController {
       });
       row.appendChild(retryBtn);
     }
-
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'icon-btn';
-    closeBtn.textContent = '返回';
-    closeBtn.addEventListener('click', () => {
-      this.engine.audio.playClick();
-      this.metaOpen = false;
-      this.sync(true);
-    });
-    row.appendChild(closeBtn);
 
     this.elModalContent.append(header, grid, row);
   }
