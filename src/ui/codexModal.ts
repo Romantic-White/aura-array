@@ -948,7 +948,7 @@ export class CodexModalController {
       const bead = document.createElement('span');
       bead.className = 'trait-bead is-lit';
       bead.style.setProperty('--syn-color', color);
-      bead.textContent = TIER_CIRCLES[t.tier];
+      bead.textContent = String(t.tier);
       const txt = document.createElement('span');
       renderRichText(txt, `${t.name}：${t.detail}`);
       row.append(bead, txt);

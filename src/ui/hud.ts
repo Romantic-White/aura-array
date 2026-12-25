@@ -900,7 +900,7 @@ export class HudController {
           const lit = item.count >= lvl;
           const next = item.oneAway && item.nextThreshold === lvl;
           bead.className = `trait-bead${lit ? ' is-lit' : ''}${next ? ' is-next' : ''}`;
-          bead.textContent = TIER_CIRCLES[lvl];
+          bead.textContent = String(lvl);
           beads.appendChild(bead);
         }
         rightWrap.appendChild(beads);
