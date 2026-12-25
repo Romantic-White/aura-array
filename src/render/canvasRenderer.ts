@@ -3,6 +3,7 @@ import { SPIRIT_MAP } from '../data/spirits.ts';
 import {
   TAU,
   computePlacementHints,
+  computeSlotPreviewVisual,
   getRingRadius,
   getSlotPosition,
 } from '../sim/synergy.ts';
@@ -74,8 +75,8 @@ export class CanvasRenderer {
 
   private recomputeProjection(): void {
     if (this.layoutMode === 'play' && this.cssWidth >= 900) {
-      const leftReserve = this.cssWidth >= 1120 ? 242 : 218;
-      const rightReserve = this.cssWidth >= 1120 ? 304 : 268;
+      const leftReserve = this.cssWidth >= 1160 ? 238 : 210;
+      const rightReserve = this.cssWidth >= 1160 ? 342 : 286;
       const availW = Math.max(320, this.cssWidth - leftReserve - rightReserve);
       const availH = this.cssHeight;
       this.centerX = leftReserve + availW / 2;
@@ -209,7 +210,8 @@ export class CanvasRenderer {
     this.drawPhantomSwords(ctx, state);
     this.drawSelectedRangePreview(ctx, state);
 
-    // 11. Orbital slots, live synergy placement hints & luminous Spirit Artifacts
+    // 11. Orbital slots, live synergy placement hints, hover preview links & luminous Spirit Artifacts
+    this.drawHoverPlacementPreview(ctx, state, dragVisual);
     this.drawOrbitalSlots(ctx, state, dragVisual);
 
     // 12. Stylized Ink Demons (水墨妖潮)
@@ -1114,7 +1116,8 @@ export class CanvasRenderer {
 
   private drawSelectedRangePreview(ctx: CanvasRenderingContext2D, state: GameState): void {
     if (state.mode !== 'play') return;
-    const ref = state.selectedSlot ?? state.hoveredSlot;
+    // In combat, only show range circle when explicitly selected so an idle cursor doesn't clutter the arena
+    const ref = state.phase === 'combat' ? state.selectedSlot : state.selectedSlot ?? state.hoveredSlot;
     if (!ref || ref.kind !== 'ring') return;
     const ring = state.rings[ref.ring];
     const sp = ring.slots[ref.slot];
@@ -1187,13 +1190,143 @@ export class CanvasRenderer {
     return map;
   }
 
+  private getMovingSpiritInfo(
+    state: GameState,
+    dragVisual: DragVisualState | null
+  ): { spirit: SpiritInstance; from: SlotRef } | null {
+    if (state.mode !== 'play' || state.phase !== 'prep') return null;
+    if (dragVisual) {
+      return { spirit: dragVisual.spirit, from: dragVisual.from };
+    }
+    if (state.selectedSlot) {
+      const ref = state.selectedSlot;
+      const spirit =
+        ref.kind === 'bench'
+          ? state.bench[ref.index]
+          : state.rings[ref.ring].slots[ref.slot];
+      if (spirit) return { spirit, from: ref };
+    }
+    return null;
+  }
+
+  private drawHoverPlacementPreview(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    dragVisual: DragVisualState | null
+  ): void {
+    const moving = this.getMovingSpiritInfo(state, dragVisual);
+    if (!moving) return;
+    const hovered = state.hoveredSlot;
+    if (!hovered || hovered.kind !== 'ring') return;
+    if (
+      moving.from.kind === 'ring' &&
+      moving.from.ring === hovered.ring &&
+      moving.from.slot === hovered.slot
+    ) {
+      return;
+    }
+
+    const preview = computeSlotPreviewVisual(
+      state,
+      moving.spirit,
+      hovered.ring,
+      hovered.slot,
+      moving.from
+    );
+    if (!preview) return;
+
+    const targetPos = getSlotPosition(state.rings[hovered.ring], hovered.slot);
+    const dashOffset = -state.time * 42;
+
+    ctx.save();
+    // Preview polygon (triad / quadrant / hexagram)
+    if (preview.polygon && preview.polygon.length >= 3) {
+      ctx.fillStyle = hexToRgba(preview.color, 0.14);
+      ctx.beginPath();
+      preview.polygon.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = preview.color;
+      ctx.lineWidth = 3.2;
+      ctx.setLineDash([10, 6]);
+      ctx.lineDashOffset = dashOffset;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Preview radial alignment ray
+    if (preview.rayAngle !== undefined) {
+      const endR = WORLD_RADIUS * 0.94;
+      ctx.strokeStyle = PALETTE.gold;
+      ctx.lineWidth = 4.2;
+      ctx.globalAlpha = 0.78;
+      ctx.setLineDash([11, 6]);
+      ctx.lineDashOffset = dashOffset;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(preview.rayAngle) * endR, Math.sin(preview.rayAngle) * endR);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+
+    // Preview connecting tethers (opposition / frost-thunder / taiji / flame-guard)
+    for (const line of preview.lines) {
+      ctx.strokeStyle = hexToRgba(preview.color, 0.34);
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(line.x1, line.y1);
+      ctx.lineTo(line.x2, line.y2);
+      ctx.stroke();
+
+      ctx.strokeStyle = preview.color;
+      ctx.lineWidth = 3.0;
+      ctx.setLineDash([9, 5]);
+      ctx.lineDashOffset = dashOffset;
+      ctx.beginPath();
+      ctx.moveTo(line.x1, line.y1);
+      ctx.lineTo(line.x2, line.y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Prominent floating activation preview banner above the hovered slot!
+    ctx.font = '700 13px "Noto Serif SC", "Songti SC", sans-serif';
+    const tw = ctx.measureText(preview.label).width;
+    const bw = tw + 22;
+    const bh = 26;
+    const bx = Math.max(-WORLD_RADIUS + bw / 2 + 8, Math.min(WORLD_RADIUS - bw / 2 - 8, targetPos.x));
+    const by = targetPos.y - 40 < -WORLD_RADIUS + 20 ? targetPos.y + 42 : targetPos.y - 40;
+
+    ctx.shadowColor = 'rgba(32, 24, 16, 0.22)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 3;
+    ctx.fillStyle = 'rgba(255, 252, 244, 0.98)';
+    ctx.strokeStyle = preview.color;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.roundRect(bx - bw / 2, by - bh / 2, bw, bh, 13);
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.stroke();
+
+    ctx.fillStyle = preview.color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(preview.label, bx, by + 0.5);
+    ctx.restore();
+  }
+
   private drawOrbitalSlots(
     ctx: CanvasRenderingContext2D,
     state: GameState,
     dragVisual: DragVisualState | null
   ): void {
     const isEditing = state.mode === 'play' && state.phase === 'prep';
-    const hasSelection = state.selectedSlot !== null || dragVisual !== null;
+    const moving = this.getMovingSpiritInfo(state, dragVisual);
+    const hasSelection = moving !== null;
     const hintMap = this.getActivePlacementHints(state, dragVisual);
 
     for (const ring of state.rings) {
@@ -1215,6 +1348,8 @@ export class CanvasRenderer {
         const hint = hintMap.get(`${ring.index}:${slotIdx}`);
         const isTutorialTarget =
           state.tutorialStep === 1 && ring.index === 0 && slotIdx === 2 && !sp;
+        const isSwapCandidate =
+          isEditing && hasSelection && sp !== null && !isSelected && !isDragSource && isHovered;
 
         ctx.save();
         ctx.translate(pos.x, pos.y);
@@ -1223,18 +1358,18 @@ export class CanvasRenderer {
         if ((!sp || isDragSource) && (hint || isTutorialTarget)) {
           const pulse = 0.65 + Math.sin(state.time * 5.2) * 0.35;
           const ringColor = isTutorialTarget ? PALETTE.gold : hint!.color;
-          const haloR = isTutorialTarget ? 27 + pulse * 5 : 22 + pulse * 3;
+          const haloR = isTutorialTarget ? 28 + pulse * 5 : isHovered ? 29 + pulse * 3 : 24 + pulse * 3;
 
-          const glow = ctx.createRadialGradient(0, 0, 8, 0, 0, haloR + 6);
-          glow.addColorStop(0, hexToRgba(ringColor, 0.32 * pulse));
+          const glow = ctx.createRadialGradient(0, 0, 8, 0, 0, haloR + 7);
+          glow.addColorStop(0, hexToRgba(ringColor, 0.36 * pulse));
           glow.addColorStop(1, 'rgba(245, 239, 228, 0)');
           ctx.fillStyle = glow;
           ctx.beginPath();
-          ctx.arc(0, 0, haloR + 6, 0, TAU);
+          ctx.arc(0, 0, haloR + 7, 0, TAU);
           ctx.fill();
 
           ctx.strokeStyle = ringColor;
-          ctx.lineWidth = isTutorialTarget ? 2.6 : 2.0;
+          ctx.lineWidth = isTutorialTarget || isHovered ? 2.8 : 2.1;
           ctx.setLineDash([5, 3]);
           ctx.beginPath();
           ctx.arc(0, 0, haloR, 0, TAU);
@@ -1242,31 +1377,40 @@ export class CanvasRenderer {
           ctx.setLineDash([]);
         }
 
-        // Drop target / selection ring highlight
+        // Drop target / selection / swap ring highlight
         if (isSelected || (isHovered && isEditing)) {
-          ctx.strokeStyle = isSelected ? PALETTE.cinnabar : PALETTE.celadon;
-          ctx.lineWidth = 2.3;
-          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = isSelected ? PALETTE.cinnabar : isSwapCandidate ? PALETTE.gold : PALETTE.celadon;
+          ctx.lineWidth = isSwapCandidate ? 2.8 : 2.4;
+          ctx.setLineDash([5, 3]);
           ctx.beginPath();
-          ctx.arc(0, 0, 29, 0, TAU);
+          ctx.arc(0, 0, 30, 0, TAU);
           ctx.stroke();
           ctx.setLineDash([]);
         } else if (isEditing && hasSelection && !sp && !hint) {
-          ctx.strokeStyle = 'rgba(60, 148, 135, 0.4)';
-          ctx.lineWidth = 1.4;
+          const pulse = 0.55 + Math.sin(state.time * 4.2 + slotIdx) * 0.25;
+          ctx.fillStyle = `rgba(60, 148, 135, ${(0.12 * pulse).toFixed(3)})`;
           ctx.beginPath();
-          ctx.arc(0, 0, 17, 0, TAU);
+          ctx.arc(0, 0, 19, 0, TAU);
+          ctx.fill();
+
+          ctx.strokeStyle = `rgba(60, 148, 135, ${(0.62 * pulse).toFixed(3)})`;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(0, 0, 19, 0, TAU);
           ctx.stroke();
         }
 
         if (!sp || isDragSource) {
-          // Empty slot socket
+          // Empty slot socket (enlarges clearly when placing/moving!)
+          const socketR = isEditing && hasSelection ? 16 : 13;
           ctx.fillStyle =
             isTutorialTarget
-              ? 'rgba(197, 144, 50, 0.22)'
+              ? 'rgba(197, 144, 50, 0.24)'
               : isHovered && isEditing
-                ? 'rgba(60, 148, 135, 0.16)'
-                : PALETTE.paperLight;
+                ? 'rgba(60, 148, 135, 0.22)'
+                : isEditing && hasSelection
+                  ? 'rgba(255, 253, 248, 0.92)'
+                  : PALETTE.paperLight;
           ctx.strokeStyle =
             isTutorialTarget
               ? PALETTE.gold
@@ -1274,32 +1418,46 @@ export class CanvasRenderer {
                 ? hint.color
                 : isHovered && isEditing
                   ? PALETTE.celadon
-                  : 'rgba(39, 37, 35, 0.3)';
-          ctx.lineWidth = isTutorialTarget || hint ? 1.8 : 1.3;
+                  : isEditing && hasSelection
+                    ? 'rgba(60, 148, 135, 0.65)'
+                    : 'rgba(39, 37, 35, 0.3)';
+          ctx.lineWidth = isTutorialTarget || hint || (isEditing && hasSelection) ? 1.9 : 1.3;
           ctx.beginPath();
-          ctx.arc(0, 0, 13, 0, TAU);
+          ctx.arc(0, 0, socketR, 0, TAU);
           ctx.fill();
           ctx.stroke();
 
-          ctx.fillStyle = hint || isTutorialTarget ? PALETTE.gold : 'rgba(39, 37, 35, 0.26)';
-          ctx.beginPath();
-          ctx.arc(0, 0, isTutorialTarget ? 3.5 : 2.6, 0, TAU);
-          ctx.fill();
+          if (isEditing && hasSelection && !isTutorialTarget) {
+            // Crisp '+' drop indicator
+            ctx.strokeStyle = hint ? hint.color : PALETTE.celadon;
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(-5, 0);
+            ctx.lineTo(5, 0);
+            ctx.moveTo(0, -5);
+            ctx.lineTo(0, 5);
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = hint || isTutorialTarget ? PALETTE.gold : 'rgba(39, 37, 35, 0.26)';
+            ctx.beginPath();
+            ctx.arc(0, 0, isTutorialTarget ? 3.5 : 2.6, 0, TAU);
+            ctx.fill();
+          }
 
-          // Crisp floating synergy mini-badge above hinted slot (skip duplicate badge during Step 1 overlay)
-          if (hint && !isTutorialTarget) {
+          // Crisp floating synergy mini-badge above hinted slot (skip duplicate badge when hovered preview banner is active or during Step 1 overlay)
+          if (hint && !isTutorialTarget && !isHovered) {
             const label = hint.label;
             const badgeColor = hint.color;
-            ctx.font = '700 10.5px "Noto Serif SC", "Songti SC", sans-serif';
+            ctx.font = '700 11.5px "Noto Serif SC", "Songti SC", sans-serif';
             const tw = ctx.measureText(label).width;
-            const bw = tw + 12;
-            const bh = 18;
-            const by = -24;
-            ctx.fillStyle = 'rgba(255, 253, 248, 0.96)';
+            const bw = tw + 14;
+            const bh = 20;
+            const by = -27;
+            ctx.fillStyle = 'rgba(255, 253, 248, 0.97)';
             ctx.strokeStyle = badgeColor;
-            ctx.lineWidth = 1.25;
+            ctx.lineWidth = 1.4;
             ctx.beginPath();
-            ctx.roundRect(-bw / 2, by - bh / 2, bw, bh, 9);
+            ctx.roundRect(-bw / 2, by - bh / 2, bw, bh, 10);
             ctx.fill();
             ctx.stroke();
 
@@ -1329,16 +1487,38 @@ export class CanvasRenderer {
           if (sp.tier >= 2) {
             ctx.fillStyle = sp.tier === 3 ? PALETTE.gold : def.visual.primary;
             ctx.beginPath();
-            ctx.arc(17, -17, 8, 0, TAU);
+            ctx.arc(17, -17, 8.5, 0, TAU);
             ctx.fill();
             ctx.strokeStyle = PALETTE.paperWhite;
-            ctx.lineWidth = 1.1;
+            ctx.lineWidth = 1.2;
             ctx.stroke();
             ctx.fillStyle = PALETTE.paperWhite;
-            ctx.font = '700 9px "Georgia", serif';
+            ctx.font = '700 9.5px "Georgia", serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText(TIER_NUMERALS[sp.tier], 17, -16.5);
+          }
+
+          // Explicit swap badge when hovering another spirit while moving/selecting!
+          if (isSwapCandidate) {
+            const swapLabel = '⇄ 点击互换';
+            ctx.font = '700 11.5px "Noto Serif SC", "Songti SC", sans-serif';
+            const tw = ctx.measureText(swapLabel).width;
+            const bw = tw + 14;
+            const bh = 21;
+            const by = -32;
+            ctx.fillStyle = 'rgba(255, 252, 244, 0.98)';
+            ctx.strokeStyle = PALETTE.gold;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.roundRect(-bw / 2, by - bh / 2, bw, bh, 10.5);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#8c5a10';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(swapLabel, 0, by + 0.5);
           }
         }
 

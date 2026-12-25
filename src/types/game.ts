@@ -64,6 +64,7 @@ export interface SpiritDef {
   id: SpiritId;
   name: string;
   title: string;
+  shortRole: string;
   category: SpiritCategory;
   cost: number;
   cooldown: number;
@@ -162,6 +163,14 @@ export interface PlacementHint {
   color: string;
   priority: number;
   synergyKind: SynergyKind;
+}
+
+export interface PreviewSynergyVisual {
+  label: string;
+  color: string;
+  lines: Array<{ x1: number; y1: number; x2: number; y2: number }>;
+  polygon?: Array<{ x: number; y: number }>;
+  rayAngle?: number;
 }
 
 export interface ActiveSynergySnapshot {

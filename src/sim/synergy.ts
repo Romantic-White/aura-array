@@ -10,6 +10,7 @@ import type {
   GameState,
   OppositionLink,
   PlacementHint,
+  PreviewSynergyVisual,
   QuadrantFormation,
   RingIndex,
   RingState,
@@ -547,4 +548,181 @@ export function computePlacementHints(
   }
 
   return hints;
+}
+
+/**
+ * Computes live preview lines/polygons & clear Chinese badge when hovering a specific ring slot
+ * while moving or placing `candidate`.
+ */
+export function computeSlotPreviewVisual(
+  state: GameState,
+  candidate: SpiritInstance,
+  targetRing: RingIndex,
+  targetSlot: number,
+  excludeFrom?: SlotRef | null
+): PreviewSynergyVisual | null {
+  const ring = state.rings[targetRing];
+  const targetPos = getSlotPosition(ring, targetSlot);
+  const def = SPIRIT_MAP[candidate.defId];
+
+  // Build board occupancy snapshot excluding source if moving from ring
+  const occ: [Array<SpiritInstance | null>, Array<SpiritInstance | null>, Array<SpiritInstance | null>] = [
+    state.rings[0].slots.map((s, idx) =>
+      excludeFrom?.kind === 'ring' && excludeFrom.ring === 0 && excludeFrom.slot === idx ? null : s
+    ),
+    state.rings[1].slots.map((s, idx) =>
+      excludeFrom?.kind === 'ring' && excludeFrom.ring === 1 && excludeFrom.slot === idx ? null : s
+    ),
+    state.rings[2].slots.map((s, idx) =>
+      excludeFrom?.kind === 'ring' && excludeFrom.ring === 2 && excludeFrom.slot === idx ? null : s
+    ),
+  ];
+
+  // If hovering an occupied slot (swap), still preview geometric lines at target position cleanly
+  const slots = occ[targetRing];
+  const n = slots.length;
+  const half = n / 2;
+  const filledWithoutTarget = slots.filter((x, i) => i !== targetSlot && x !== null).length;
+
+  const labels: string[] = [];
+  const lines: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+  let polygon: Array<{ x: number; y: number }> | undefined;
+  let rayAngle: number | undefined;
+  let primaryColor: string = def.visual.primary;
+
+  // 1. Ring full synergies
+  if (targetRing === 2 && filledWithoutTarget === 7) {
+    labels.push('八卦周天');
+    primaryColor = '#2d7a70';
+  } else if (targetRing === 1 && filledWithoutTarget === 5) {
+    labels.push('六合星芒');
+    primaryColor = PALETTE.gold;
+    polygon = Array.from({ length: 6 }, (_, i) => getSlotPosition(state.rings[1], i));
+  } else if (targetRing === 0 && filledWithoutTarget === 3) {
+    labels.push('四象方阵');
+    primaryColor = PALETTE.amber;
+    polygon = Array.from({ length: 4 }, (_, i) => getSlotPosition(state.rings[0], i));
+  }
+
+  // 2. Outer 90° square
+  if (targetRing === 2 && !polygon) {
+    const quadSet = targetSlot % 2 === 0 ? [0, 2, 4, 6] : [1, 3, 5, 7];
+    if (quadSet.every((idx) => idx === targetSlot || slots[idx] !== null)) {
+      labels.push('四象方阵');
+      primaryColor = PALETTE.amber;
+      polygon = quadSet.map((idx) => getSlotPosition(state.rings[2], idx));
+    }
+  }
+
+  // 3. Middle 120° triad
+  if (targetRing === 1 && !polygon) {
+    const triadSet = targetSlot % 2 === 0 ? [0, 2, 4] : [1, 3, 5];
+    if (triadSet.every((idx) => idx === targetSlot || slots[idx] !== null)) {
+      labels.push('三才三角');
+      primaryColor = PALETTE.celadon;
+      polygon = triadSet.map((idx) => getSlotPosition(state.rings[1], idx));
+    }
+  }
+
+  // 4. 180° Opposition tether
+  const oppIdx = (targetSlot + half) % n;
+  if (slots[oppIdx] !== null) {
+    const oppPos = getSlotPosition(ring, oppIdx);
+    lines.push({ x1: targetPos.x, y1: targetPos.y, x2: oppPos.x, y2: oppPos.y });
+    if (!labels.includes('对角连携')) labels.push('对角连携');
+    if (labels.length === 1) primaryColor = PALETTE.cinnabar;
+  }
+
+  // 5. Radial alignment preview
+  const angle = getSlotAngle(ring, targetSlot);
+  const otherRings = ([0, 1, 2] as RingIndex[]).filter((x) => x !== targetRing);
+  const alignsAll = otherRings.every((or) =>
+    occ[or].some(
+      (sp, sIdx) =>
+        sp !== null && angleDiff(angle, getSlotAngle(state.rings[or], sIdx)) <= ALIGN_PREVIEW_TOLERANCE
+    )
+  );
+  if (alignsAll) {
+    rayAngle = angle;
+    labels.push('三环交汇');
+    if (labels.length === 1) primaryColor = PALETTE.gold;
+  }
+
+  // 6. Elemental / Archetype partner lines when bringing in from bench
+  const fromBench = !excludeFrom || excludeFrom.kind === 'bench';
+  if (fromBench) {
+    const findPartnerPos = (pred: (sp: SpiritInstance) => boolean): { x: number; y: number } | null => {
+      for (let r = 0; r < 3; r++) {
+        const rIdx = r as RingIndex;
+        for (let i = 0; i < occ[rIdx].length; i++) {
+          const sp = occ[rIdx][i];
+          if (sp && pred(sp)) {
+            return getSlotPosition(state.rings[rIdx], i);
+          }
+        }
+      }
+      return null;
+    };
+
+    if (
+      (candidate.defId === 'frost_halo' && state.synergy.hasThunder && !state.synergy.frostThunderActive) ||
+      (candidate.defId === 'violet_thunder' && state.synergy.hasFrost && !state.synergy.frostThunderActive)
+    ) {
+      const partner = findPartnerPos((sp) =>
+        candidate.defId === 'frost_halo' ? sp.defId === 'violet_thunder' : sp.defId === 'frost_halo'
+      );
+      if (partner) lines.push({ x1: targetPos.x, y1: targetPos.y, x2: partner.x, y2: partner.y });
+      labels.push('冰雷交织');
+      primaryColor = PALETTE.frost;
+    }
+
+    if (
+      (candidate.defId === 'taiji_yin' && state.synergy.hasYang && !state.synergy.taijiActive) ||
+      (candidate.defId === 'taiji_yang' && state.synergy.hasYin && !state.synergy.taijiActive)
+    ) {
+      const partner = findPartnerPos((sp) =>
+        candidate.defId === 'taiji_yin' ? sp.defId === 'taiji_yang' : sp.defId === 'taiji_yin'
+      );
+      if (partner) lines.push({ x1: targetPos.x, y1: targetPos.y, x2: partner.x, y2: partner.y });
+      labels.push('阴阳合璧');
+      primaryColor = PALETTE.violet;
+    }
+
+    if (
+      ((candidate.defId === 'flame_wheel' || candidate.defId === 'cinnabar_spring') &&
+        state.synergy.hasGuard &&
+        !state.synergy.flameGuardActive) ||
+      ((candidate.defId === 'aegis_seal' || candidate.defId === 'lotus_plate') &&
+        state.synergy.hasFire &&
+        !state.synergy.flameGuardActive)
+    ) {
+      const partner = findPartnerPos((sp) =>
+        candidate.defId === 'flame_wheel' || candidate.defId === 'cinnabar_spring'
+          ? sp.defId === 'aegis_seal' || sp.defId === 'lotus_plate'
+          : sp.defId === 'flame_wheel' || sp.defId === 'cinnabar_spring'
+      );
+      if (partner) lines.push({ x1: targetPos.x, y1: targetPos.y, x2: partner.x, y2: partner.y });
+      labels.push('流火护天');
+      primaryColor = '#cf572c';
+    }
+
+    if (
+      !state.synergy.swordArrayActive &&
+      ((candidate.defId === 'celadon_sword' && state.synergy.swordCount === 1) ||
+        (def.category === 'attack' && state.synergy.attackCount === 2))
+    ) {
+      labels.push('万剑归宗');
+      if (labels.length === 1) primaryColor = PALETTE.jade;
+    }
+  }
+
+  if (labels.length === 0) return null;
+
+  return {
+    label: `放此处激活：${labels.slice(0, 2).join(' + ')}`,
+    color: primaryColor,
+    lines,
+    polygon,
+    rayAngle,
+  };
 }

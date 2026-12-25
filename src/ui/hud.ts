@@ -8,7 +8,7 @@ import {
   TIER_NAMES,
   TIER_NUMERALS,
 } from '../data/palette.ts';
-import { SPIRIT_MAP, getTierPowerScale } from '../data/spirits.ts';
+import { SPIRIT_MAP, getTierCooldownScale, getTierPowerScale } from '../data/spirits.ts';
 import { SYNERGY_DEFS, SYNERGY_ORDER } from '../data/synergies.ts';
 import { PASSIVE_DEFS, getWaveDef } from '../data/waves.ts';
 import { exportFormationPoster } from '../render/posterExporter.ts';
@@ -54,7 +54,9 @@ export class HudController {
   private readonly elTopGalleryBanner = document.getElementById('top-gallery-banner')!;
   private readonly elWaveText = document.getElementById('hud-wave-text')!;
   private readonly elWaveTitle = document.getElementById('hud-wave-title')!;
+  private readonly elHpPill = document.getElementById('stat-hp-pill')!;
   private readonly elHpText = document.getElementById('hud-hp-text')!;
+  private readonly elHpFill = document.getElementById('hud-hp-fill')!;
   private readonly elEssenceText = document.getElementById('hud-essence-text')!;
   private readonly elGalleryName = document.getElementById('hud-gallery-name')!;
   private readonly elGallerySub = document.getElementById('hud-gallery-sub')!;
@@ -431,12 +433,15 @@ export class HudController {
     if (s.mode === 'play') {
       const hpStr =
         s.coreShield > 0
-          ? `${Math.ceil(s.coreHp)} / ${s.coreMaxHp} (+${Math.ceil(s.coreShield)}盾)`
+          ? `${Math.ceil(s.coreHp)}/${s.coreMaxHp} +${Math.ceil(s.coreShield)}盾`
           : `${Math.ceil(s.coreHp)} / ${s.coreMaxHp}`;
       if (hpStr !== this.lastHpText) {
         this.lastHpText = hpStr;
         this.elHpText.textContent = hpStr;
       }
+      const hpPct = Math.max(0, Math.min(100, (s.coreHp / Math.max(1, s.coreMaxHp)) * 100));
+      this.elHpFill.style.width = `${hpPct.toFixed(1)}%`;
+      this.elHpPill.classList.toggle('is-low-hp', hpPct <= 35);
 
       let ctaText = '';
       let ctaSub = '';
@@ -547,7 +552,7 @@ export class HudController {
       const rem = BOSS_WAVE_INTERVAL - (s.wave % BOSS_WAVE_INTERVAL);
       const isBossWave = s.wave % BOSS_WAVE_INTERVAL === 0;
       this.elWaveText.textContent = `第 ${s.wave} 波`;
-      this.elWaveTitle.textContent = isBossWave ? '首领降临！' : `距首领还剩 ${rem} 波`;
+      this.elWaveTitle.textContent = isBossWave ? '首领降临！' : `距首领 ${rem} 波`;
       this.elWaveTitle.classList.toggle('is-boss-alert', isBossWave);
       this.elEssenceText.textContent = `${s.essence}`;
     } else {
@@ -605,88 +610,211 @@ export class HudController {
     const s = this.engine.state;
     const syn = s.synergy;
     const ampPct = Math.round(syn.triAmpMultiplier * 100);
+    const innerCount = s.rings[0].slots.filter((x) => x !== null).length;
     const midCount = s.rings[1].slots.filter((x) => x !== null).length;
     const outerCount = s.rings[2].slots.filter((x) => x !== null).length;
 
-    const entries = SYNERGY_ORDER.map((kind, orderIdx) => {
+    const midEven = [0, 2, 4].filter((i) => s.rings[1].slots[i] !== null).length;
+    const midOdd = [1, 3, 5].filter((i) => s.rings[1].slots[i] !== null).length;
+    const outerEven = [0, 2, 4, 6].filter((i) => s.rings[2].slots[i] !== null).length;
+    const outerOdd = [1, 3, 5, 7].filter((i) => s.rings[2].slots[i] !== null).length;
+    const occupiedRingKinds = (innerCount > 0 ? 1 : 0) + (midCount > 0 ? 1 : 0) + (outerCount > 0 ? 1 : 0);
+
+    interface SynergyEntry {
+      kind: (typeof SYNERGY_ORDER)[number];
+      def: (typeof SYNERGY_DEFS)[(typeof SYNERGY_ORDER)[number]];
+      active: boolean;
+      oneAway: boolean;
+      status: string;
+      needHint: string;
+      benefit: string;
+      orderIdx: number;
+    }
+
+    const entries: SynergyEntry[] = SYNERGY_ORDER.map((kind, orderIdx) => {
       const def = SYNERGY_DEFS[kind];
       let active = false;
+      let oneAway = false;
       let status = def.shortRule;
+      let needHint = def.shortRule;
+      let benefit = '';
 
       switch (kind) {
         case 'opposition':
           active = syn.oppositions.length > 0;
-          status = active ? `已激活 ×${syn.oppositions.length}` : '180° 对角';
+          oneAway = !active && (innerCount > 0 || midCount > 0 || outerCount > 0);
+          status = active ? `×${syn.oppositions.length} 道激光` : '180° 对角';
+          needHint = '在同环对面再放 1 枚';
+          benefit = '双灵间拉出激光切妖';
           break;
         case 'triad':
           active = syn.triads.length > 0;
-          status = active ? `已激活 ×${syn.triads.length}` : '中环 120°';
+          oneAway = !active && (midEven === 2 || midOdd === 2);
+          status = active ? `×${syn.triads.length} 阵域` : '中环隔位3枚';
+          needHint = '中环隔位再放 1 枚';
+          benefit = '群伤并加阵眼护盾';
           break;
         case 'quadrant':
           active = syn.quadrants.length > 0;
-          status = active ? `已激活 ×${syn.quadrants.length}` : '内4 / 外4';
+          oneAway = !active && (innerCount === 3 || outerEven === 3 || outerOdd === 3);
+          status = active ? `×${syn.quadrants.length} 圣方` : '内环4/外环4';
+          needHint = innerCount === 3 ? '内环放满最后 1 枚' : '外环 90° 再放 1 枚';
+          benefit = '周期爆发四方震波';
           break;
         case 'hexagram':
           active = syn.hexagramActive;
-          status = active ? '六芒齐射' : `中环 ${midCount}/6`;
+          oneAway = !active && midCount === 5;
+          status = active ? '星芒齐射' : `中环 ${midCount}/6`;
+          needHint = '中环再放满 1 枚';
+          benefit = '六芒星阵齐射飞剑';
           break;
         case 'bagua':
           active = syn.baguaActive;
-          status = active ? '全阵增幅' : `外环 ${outerCount}/8`;
+          oneAway = !active && outerCount === 7;
+          status = active ? '全阵提速增伤' : `外环 ${outerCount}/8`;
+          needHint = '外环再放满 1 枚';
+          benefit = '全阵攻速+30% 伤害+28%';
           break;
         case 'alignment':
           active = syn.alignmentCount > 0;
-          status = active ? `可交汇 ${syn.alignmentCount} 重` : '三环对齐';
+          oneAway = !active && occupiedRingKinds === 2;
+          status = active ? `${syn.alignmentCount} 重交汇` : '三环各有器灵';
+          needHint =
+            innerCount === 0
+              ? '内环再放 1 枚'
+              : midCount === 0
+                ? '中环再放 1 枚'
+                : '外环再放 1 枚';
+          benefit = '三环对齐齐射流星';
           break;
         case 'taiji':
           active = syn.taijiActive;
-          status = active ? (syn.taijiPhase === 'yin' ? '太阴流转' : '太阳震荡') : '阴 + 阳';
+          oneAway = !active && (syn.hasYin || syn.hasYang);
+          status = active ? (syn.taijiPhase === 'yin' ? '太阴流转' : '太阳震荡') : '阴核 + 阳核';
+          needHint = syn.hasYin ? '再上「太极阳核」' : '再上「太极阴核」';
+          benefit = '阵眼太极聚怪+震爆';
           break;
         case 'sword_array':
           active = syn.swordArrayActive;
-          status = active ? `${syn.swordArrayCount} 剑齐发` : '3攻 / 2剑';
+          oneAway = !active && (syn.swordCount === 1 || syn.attackCount === 2);
+          status = active ? `${syn.swordArrayCount} 剑齐发` : '3攻伐 / 2飞剑';
+          needHint = syn.swordCount === 1 ? '再上 1 枚「青瓷飞剑」' : '再上 1 枚攻伐器灵';
+          benefit = '阵眼定期齐发青瓷剑雨';
           break;
         case 'frost_thunder':
           active = syn.frostThunderActive;
+          oneAway = !active && (syn.hasFrost || syn.hasThunder);
           status = active ? '碎霜链雷' : '玄冰 + 紫霄';
+          needHint = syn.hasFrost ? '再上「紫霄雷印」' : '再上「玄冰光环」';
+          benefit = '雷击冰缓怪引爆链爆';
           break;
         case 'flame_guard':
           active = syn.flameGuardActive;
+          oneAway = !active && (syn.hasFire || syn.hasGuard);
           status = active ? '烈焰回灵' : '火系 + 护体';
+          needHint = syn.hasFire ? '再上玄盾或青莲' : '再上朱砂涌泉或炽焰星轮';
+          benefit = '护盾附流火并回血';
           break;
       }
 
-      return { kind, def, active, status, orderIdx };
+      return { kind, def, active, oneAway, status, needHint, benefit, orderIdx };
     });
 
-    // Sort active synergies glowing to the top while preserving logical order within each group
-    entries.sort((a, b) => {
-      if (a.active !== b.active) return a.active ? -1 : 1;
-      return a.orderIdx - b.orderIdx;
-    });
+    const activeItems = entries.filter((e) => e.active);
+    const oneAwayItems = entries.filter((e) => !e.active && e.oneAway);
+    const restItems = entries.filter((e) => !e.active && !e.oneAway);
 
-    const activeCount = entries.filter((e) => e.active).length;
     this.elSynergyAmpHint.textContent =
-      ampPct > 100 ? `激活 ${activeCount}/10 · 增幅 ${ampPct}%` : `已激活 ${activeCount} / 10`;
+      ampPct > 100
+        ? `已激活 ${activeItems.length}/10 · 增幅 ${ampPct}%`
+        : `已激活 ${activeItems.length} / 10`;
 
     this.elSynergyBadges.innerHTML = '';
-    for (const item of entries) {
-      const row = document.createElement('div');
-      row.className = `synergy-item${item.active ? ' is-active' : ''}`;
-      row.style.setProperty('--syn-color', item.def.color);
-      row.dataset.tip = `${item.def.name}（${item.def.shortRule}）：${item.def.description}`;
 
-      const name = document.createElement('span');
-      name.className = 'synergy-name';
-      name.textContent = item.def.name;
+    // 1. Active synergies (prominent glowing cards at top!)
+    if (activeItems.length > 0) {
+      for (const item of activeItems) {
+        const card = document.createElement('div');
+        card.className = 'synergy-item is-active';
+        card.style.setProperty('--syn-color', item.def.color);
+        card.dataset.tip = `${item.def.name}（${item.def.shortRule}）：${item.def.description}`;
 
-      const meta = document.createElement('span');
-      meta.className = 'synergy-meta';
-      meta.dataset.synergyMeta = item.kind;
-      meta.textContent = item.status;
+        const top = document.createElement('div');
+        top.className = 'synergy-row-top';
 
-      row.append(name, meta);
-      this.elSynergyBadges.appendChild(row);
+        const name = document.createElement('span');
+        name.className = 'synergy-name';
+        name.textContent = item.def.name;
+
+        const meta = document.createElement('span');
+        meta.className = 'synergy-meta';
+        meta.dataset.synergyMeta = item.kind;
+        meta.textContent = item.status;
+
+        top.append(name, meta);
+
+        const sub = document.createElement('div');
+        sub.className = 'synergy-sub';
+        sub.textContent = item.benefit;
+
+        card.append(top, sub);
+        this.elSynergyBadges.appendChild(card);
+      }
+    }
+
+    // 2. One-step-away combos (highlighted with 「差1个」 + exact missing piece!)
+    if (oneAwayItems.length > 0) {
+      const grpLabel = document.createElement('div');
+      grpLabel.className = 'synergy-group-label';
+      grpLabel.textContent = '差 1 步即可激活';
+      this.elSynergyBadges.appendChild(grpLabel);
+
+      for (const item of oneAwayItems.slice(0, 4)) {
+        const row = document.createElement('div');
+        row.className = 'synergy-item is-one-away';
+        row.style.setProperty('--syn-color', item.def.color);
+        row.dataset.tip = `${item.def.name}（${item.def.shortRule}）：${item.def.description}`;
+
+        const top = document.createElement('div');
+        top.className = 'synergy-row-top';
+
+        const name = document.createElement('span');
+        name.className = 'synergy-name';
+        name.textContent = item.def.name;
+
+        const badge = document.createElement('span');
+        badge.className = 'synergy-need-pill';
+        badge.textContent = '差1个';
+
+        top.append(name, badge);
+
+        const need = document.createElement('div');
+        need.className = 'synergy-sub';
+        need.textContent = item.needHint;
+
+        row.append(top, need);
+        this.elSynergyBadges.appendChild(row);
+      }
+    }
+
+    // 3. Remaining inactive combos: ultra-compact 2-column chip shelf (hover for full Xuan-paper tooltip!)
+    const compactRest = [...oneAwayItems.slice(4), ...restItems];
+    if (compactRest.length > 0) {
+      const grpLabel = document.createElement('div');
+      grpLabel.className = 'synergy-group-label';
+      grpLabel.textContent = '其他组合（悬停看条件）';
+      this.elSynergyBadges.appendChild(grpLabel);
+
+      const grid = document.createElement('div');
+      grid.className = 'synergy-mini-grid';
+      for (const item of compactRest) {
+        const chip = document.createElement('span');
+        chip.className = 'synergy-mini-chip';
+        chip.textContent = item.def.name;
+        chip.dataset.tip = `${item.def.name}（${item.def.shortRule}）：${item.def.description}`;
+        grid.appendChild(chip);
+      }
+      this.elSynergyBadges.appendChild(grid);
     }
   }
 
@@ -737,6 +865,7 @@ export class HudController {
     const cat = CATEGORY_LABELS[def.category];
     const power = Math.round(def.basePower * getTierPowerScale(spirit.tier));
     const cd = spirit.maxCooldown.toFixed(2);
+    const upgradeCost = this.engine.getDirectUpgradeCost(spirit);
     const sellRefund = Math.max(
       2,
       Math.round(def.cost * (spirit.tier === 1 ? 0.6 : spirit.tier === 2 ? 1.5 : 3.2))
@@ -754,46 +883,97 @@ export class HudController {
     img.alt = def.name;
 
     const headText = document.createElement('div');
+    headText.className = 'inspector-head-text';
     const nameEl = document.createElement('div');
     nameEl.className = 'inspector-name';
-    nameEl.textContent = def.name;
+    nameEl.textContent = `${def.name} · ${TIER_NAMES[spirit.tier]}`;
     nameEl.style.color = def.visual.primary;
 
     const subEl = document.createElement('div');
     subEl.className = 'inspector-sub';
-    subEl.textContent = `${cat.name} · ${TIER_NAMES[spirit.tier]}`;
+    subEl.textContent = `${cat.name} · ${def.shortRole}`;
 
     headText.append(nameEl, subEl);
-    head.append(img, headText);
 
-    const desc = document.createElement('p');
-    desc.className = 'inspector-desc';
-    desc.textContent = def.description;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'inspector-close-btn';
+    closeBtn.textContent = '×';
+    closeBtn.dataset.tip = '取消选中 (Esc)';
+    closeBtn.addEventListener('click', () => {
+      this.engine.state.selectedSlot = null;
+      this.engine.state.uiVersion += 1;
+      this.sync();
+    });
+
+    head.append(img, headText, closeBtn);
 
     const stats = document.createElement('div');
     stats.className = 'inspector-stats';
     stats.innerHTML = `
-      <span>基础威力：<strong>${power}</strong></span>
-      <span>施法间隔：<strong>${cd}s</strong></span>
-      <span>类别：<strong>${cat.name}</strong></span>
-      <span>累计输出：<strong id="inspector-dmg-val">${Math.round(spirit.totalDamage)}</strong></span>
+      <span>威力 <strong>${power}</strong></span>
+      <span>间隔 <strong>${cd}s</strong></span>
+      <span>输出 <strong id="inspector-dmg-val">${Math.round(spirit.totalDamage)}</strong></span>
     `;
 
-    const note = document.createElement('div');
-    note.className = 'inspector-note';
-    note.textContent = def.tierNote;
+    this.elInspectorCard.append(head, stats);
 
-    this.elInspectorCard.append(head, desc, stats, note);
+    // Clear next-tier upgrade delta preview!
+    if (spirit.tier < 3 && upgradeCost !== null) {
+      const nextTier = (spirit.tier + 1) as 2 | 3;
+      const nextPower = Math.round(def.basePower * getTierPowerScale(nextTier));
+      const nextCd = (def.cooldown * getTierCooldownScale(nextTier)).toFixed(2);
+      const preview = document.createElement('div');
+      preview.className = 'inspector-upgrade-preview';
+      preview.innerHTML = `
+        <strong>升至${nextTier === 2 ? '二阶' : '三阶仙器'}</strong>：威力 ${power} → <em>${nextPower}</em> · 间隔 ${cd}s → <em>${nextCd}s</em>
+        <div class="inspector-upgrade-note">${def.tierNote}</div>
+      `;
+      this.elInspectorCard.appendChild(preview);
+    } else {
+      const maxBadge = document.createElement('div');
+      maxBadge.className = 'inspector-note';
+      maxBadge.textContent = `已臻三阶仙器圆满 · ${def.tierNote}`;
+      this.elInspectorCard.appendChild(maxBadge);
+    }
 
     if (this.engine.canEditFormation()) {
+      const moveHint = document.createElement('div');
+      moveHint.className = 'inspector-move-hint';
+      moveHint.textContent =
+        inspectRef.kind === 'ring'
+          ? '点阵环空位免费移动 · 点其他器灵互换位置'
+          : '点阵环空位直接落子 · 也可直接拖入阵环';
+      this.elInspectorCard.appendChild(moveHint);
+
       const actions = document.createElement('div');
       actions.className = 'inspector-actions';
 
+      if (upgradeCost !== null) {
+        const canAfford = s.essence >= upgradeCost;
+        const diff = upgradeCost - s.essence;
+        const upgBtn = document.createElement('button');
+        upgBtn.type = 'button';
+        upgBtn.id = 'btn-inspector-upgrade';
+        upgBtn.className = `inspector-upg-btn${canAfford ? ' is-ready' : ''}`;
+        upgBtn.disabled = !canAfford;
+        upgBtn.textContent = canAfford
+          ? `升至${spirit.tier === 1 ? '二阶' : '三阶'} (-${upgradeCost}灵石)`
+          : `升阶需 ${upgradeCost} 灵石 (差${diff})`;
+        upgBtn.dataset.tip = `直接花费 ${upgradeCost} 灵石将此器灵升至${spirit.tier === 1 ? '二阶' : '三阶仙器'}（也可凑齐 3 个同名免费合成）`;
+        upgBtn.addEventListener('click', () => {
+          this.engine.upgradeSpiritAt(inspectRef);
+          this.sync();
+        });
+        actions.appendChild(upgBtn);
+      }
+
       const sellBtn = document.createElement('button');
       sellBtn.type = 'button';
-      sellBtn.className = 'mini-btn is-danger';
-      sellBtn.textContent = `化灵回收 (+${sellRefund}灵石)`;
+      sellBtn.className = 'mini-btn is-danger inspector-sell-btn';
+      sellBtn.textContent = `出售 (+${sellRefund}石)`;
       sellBtn.disabled = this.engine.countAllSpirits() <= 1;
+      sellBtn.dataset.tip = `撤回并出售此器灵，返还 ${sellRefund} 灵石`;
       sellBtn.addEventListener('click', () => {
         this.engine.sellSpiritAt(inspectRef);
         this.sync();
@@ -865,6 +1045,41 @@ export class HudController {
     });
   }
 
+  private getShopOfferComboHint(defId: SpiritInstance['defId'], tier: 1 | 2 | 3): string | null {
+    const s = this.engine.state;
+    const syn = s.synergy;
+    const def = SPIRIT_MAP[defId];
+
+    // Check if buying immediately completes a 3-of-a-kind merge!
+    let sameCount = 0;
+    for (const r of s.rings) {
+      for (const sp of r.slots) if (sp && sp.defId === defId && sp.tier === tier) sameCount += 1;
+    }
+    for (const sp of s.bench) {
+      if (sp && sp.defId === defId && sp.tier === tier) sameCount += 1;
+    }
+    if (sameCount >= 2 && tier < 3) return '✦ 凑三合一升阶';
+
+    if ((defId === 'frost_halo' && syn.hasThunder && !syn.frostThunderActive) ||
+        (defId === 'violet_thunder' && syn.hasFrost && !syn.frostThunderActive)) {
+      return '✦ 激活冰雷交织';
+    }
+    if ((defId === 'taiji_yin' && syn.hasYang && !syn.taijiActive) ||
+        (defId === 'taiji_yang' && syn.hasYin && !syn.taijiActive)) {
+      return '✦ 激活阴阳合璧';
+    }
+    if (((defId === 'flame_wheel' || defId === 'cinnabar_spring') && syn.hasGuard && !syn.flameGuardActive) ||
+        ((defId === 'aegis_seal' || defId === 'lotus_plate') && syn.hasFire && !syn.flameGuardActive)) {
+      return '✦ 激活流火护天';
+    }
+    if (!syn.swordArrayActive &&
+        ((defId === 'celadon_sword' && syn.swordCount === 1) ||
+         (def.category === 'attack' && syn.attackCount === 2))) {
+      return '✦ 激活万剑归宗';
+    }
+    return null;
+  }
+
   private syncShopAndMerge(): void {
     const s = this.engine.state;
     const canEdit = this.engine.canEditFormation();
@@ -877,7 +1092,7 @@ export class HudController {
     this.elBtnMerge.classList.toggle('is-hidden', mergeCandidates.length === 0);
     this.elBtnMerge.classList.toggle('is-ready', canEdit && mergeCandidates.length > 0);
 
-    this.elBtnAutoMerge.textContent = s.autoMerge ? '自动升阶：开' : '自动升阶：关';
+    this.elBtnAutoMerge.textContent = s.autoMerge ? '自动三合一：开' : '自动三合一：关';
     this.elBtnAutoMerge.classList.toggle('is-on', s.autoMerge);
 
     this.elBtnReroll.textContent = `换一批 (-${rerollCost})`;
@@ -891,12 +1106,14 @@ export class HudController {
       btn.type = 'button';
       btn.className = `shop-card${offer.tier >= 2 && !offer.purchased ? ' is-tier2' : ''}`;
       const affordable = canEdit && !offer.purchased && s.essence >= offer.cost;
+      const shortage = !offer.purchased && s.essence < offer.cost ? offer.cost - s.essence : 0;
       btn.disabled = !affordable;
       if (affordable && s.mode === 'play' && s.tutorialStep === 2 && !highlightedShop) {
         btn.classList.add('tutorial-spotlight');
         highlightedShop = true;
       }
-      btn.dataset.tip = `${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${CATEGORY_LABELS[def.category].name}）：${def.description}`;
+      const nextUpgCost = Math.round(def.cost * (offer.tier === 1 ? 2 : 3.5));
+      btn.dataset.tip = `${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${CATEGORY_LABELS[def.category].name} · ${def.shortRole}）：${def.description} 招募花费 ${offer.cost} 灵石；场上升阶需 ${nextUpgCost} 灵石（或凑齐 3 个同名免费合成）。`;
 
       const img = document.createElement('img');
       img.src = getSpiritIconDataUrl(offer.defId, offer.tier);
@@ -905,29 +1122,45 @@ export class HudController {
       const info = document.createElement('div');
       info.className = 'shop-card-info';
 
+      const topLine = document.createElement('div');
+      topLine.className = 'shop-card-top';
+
       const name = document.createElement('span');
       name.className = 'shop-card-name';
       name.textContent = offer.purchased ? '已招募' : def.name;
 
       const cat = CATEGORY_LABELS[def.category];
-      const metaRow = document.createElement('div');
-      metaRow.className = 'shop-card-meta';
-
-      const cost = document.createElement('span');
-      cost.className = 'shop-card-cost';
-      cost.textContent = offer.purchased ? '—' : `${offer.cost} 灵石`;
-
-      metaRow.appendChild(cost);
+      topLine.appendChild(name);
       if (!offer.purchased) {
         const tag = document.createElement('span');
         tag.className = 'shop-card-cat';
         tag.textContent = offer.tier >= 2 ? '二阶' : cat.name === '护体增幅' ? '护体' : cat.name;
         tag.style.color = offer.tier >= 2 ? '#8c5a10' : cat.color;
-        metaRow.appendChild(tag);
+        topLine.appendChild(tag);
       }
 
-      info.append(name, metaRow);
-      btn.append(img, info);
+      const roleLine = document.createElement('div');
+      roleLine.className = 'shop-card-role';
+      const comboHint = !offer.purchased ? this.getShopOfferComboHint(offer.defId, offer.tier) : null;
+      if (comboHint) {
+        roleLine.innerHTML = `<span>${def.shortRole}</span><em class="shop-combo-tag">${comboHint}</em>`;
+      } else {
+        roleLine.textContent = offer.purchased ? '已收入器灵囊' : def.shortRole;
+      }
+
+      info.append(topLine, roleLine);
+
+      const priceCol = document.createElement('div');
+      priceCol.className = `shop-price-col${shortage > 0 ? ' is-short' : ''}`;
+      if (offer.purchased) {
+        priceCol.innerHTML = `<span class="shop-card-cost">—</span>`;
+      } else if (shortage > 0) {
+        priceCol.innerHTML = `<span class="shop-card-cost">◆ ${offer.cost}</span><span class="shop-short-tag">差${shortage}石</span>`;
+      } else {
+        priceCol.innerHTML = `<span class="shop-card-cost">◆ ${offer.cost}</span><span class="shop-buy-label">招募</span>`;
+      }
+
+      btn.append(img, info, priceCol);
       btn.addEventListener('click', () => {
         this.engine.buyShopOffer(offer.id);
         this.sync();

@@ -737,6 +737,55 @@ export class AuraArrayEngine {
     return true;
   }
 
+  getDirectUpgradeCost(spirit: SpiritInstance): number | null {
+    if (spirit.tier >= 3) return null;
+    const def = SPIRIT_MAP[spirit.defId];
+    return spirit.tier === 1 ? Math.round(def.cost * 2) : Math.round(def.cost * 3.5);
+  }
+
+  upgradeSpiritAt(ref: SlotRef): boolean {
+    if (!this.canEditFormation()) return false;
+    const spirit = this.getSlotContent(ref);
+    if (!spirit || spirit.tier >= 3) return false;
+    const cost = this.getDirectUpgradeCost(spirit);
+    if (cost === null || this.state.essence < cost) return false;
+
+    const nextTier = (spirit.tier + 1) as 2 | 3;
+    const def = SPIRIT_MAP[spirit.defId];
+    this.state.essence -= cost;
+    spirit.tier = nextTier;
+    spirit.maxCooldown = def.cooldown * getTierCooldownScale(nextTier);
+    spirit.cooldown = Math.min(spirit.cooldown, spirit.maxCooldown);
+    spirit.castFlash = 1.0;
+    this.state.totalMerges += 1;
+    this.audio.playMerge(nextTier);
+
+    if (ref.kind === 'ring') {
+      const pos = getSlotPosition(this.state.rings[ref.ring], ref.slot);
+      this.state.ripples.push({
+        x: pos.x,
+        y: pos.y,
+        radius: 10,
+        maxRadius: 76,
+        color: def.visual.primary,
+        life: 0.72,
+        maxLife: 0.72,
+        style: 'merge',
+      });
+      this.spawnBurstParticles(pos.x, pos.y, PALETTE.gold, 22);
+      this.pushSealCallout(pos.x, pos.y - 22, `${def.name} 升至${nextTier}阶！`, PALETTE.gold, 14, 1.35);
+    }
+
+    evaluateSynergies(this.state);
+    this.trackPeakSynergies();
+    this.syncShieldArcs();
+    if (this.state.autoMerge) {
+      this.performAllMerges();
+    }
+    this.bumpUi();
+    return true;
+  }
+
   sellSpiritAt(ref: SlotRef): boolean {
     if (!this.canEditFormation()) return false;
     const spirit = this.getSlotContent(ref);
