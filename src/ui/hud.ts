@@ -350,7 +350,6 @@ export class HudController {
     const s = this.engine.state;
     const syn = s.synergy;
     const ampPct = Math.round(syn.triAmpMultiplier * 100);
-    const innerCount = s.rings[0].slots.filter((x) => x !== null).length;
     const midCount = s.rings[1].slots.filter((x) => x !== null).length;
     const outerCount = s.rings[2].slots.filter((x) => x !== null).length;
 
@@ -362,15 +361,15 @@ export class HudController {
       switch (kind) {
         case 'opposition':
           active = syn.oppositions.length > 0;
-          status = active ? `已激活 ×${syn.oppositions.length}` : '0 对';
+          status = active ? `已激活 ×${syn.oppositions.length}` : '180° 对角';
           break;
         case 'triad':
           active = syn.triads.length > 0;
-          status = active ? `已激活 ×${syn.triads.length}` : `中环隔位`;
+          status = active ? `已激活 ×${syn.triads.length}` : '中环 120°';
           break;
         case 'quadrant':
           active = syn.quadrants.length > 0;
-          status = active ? `已激活 ×${syn.quadrants.length}` : `内${innerCount}/4`;
+          status = active ? `已激活 ×${syn.quadrants.length}` : '内4 / 外4';
           break;
         case 'hexagram':
           active = syn.hexagramActive;
@@ -378,27 +377,27 @@ export class HudController {
           break;
         case 'bagua':
           active = syn.baguaActive;
-          status = active ? '速+30% 伤+28%' : `外环 ${outerCount}/8`;
+          status = active ? '全阵增幅' : `外环 ${outerCount}/8`;
           break;
         case 'alignment':
           active = syn.alignmentCount > 0;
-          status = active ? `可交汇 ${syn.alignmentCount} 重` : '需三环各1';
+          status = active ? `可交汇 ${syn.alignmentCount} 重` : '三环对齐';
           break;
         case 'taiji':
           active = syn.taijiActive;
-          status = active ? (syn.taijiPhase === 'yin' ? '太阴流转' : '太阳震荡') : '阴+阳双核';
+          status = active ? (syn.taijiPhase === 'yin' ? '太阴流转' : '太阳震荡') : '阴 + 阳';
           break;
         case 'sword_array':
           active = syn.swordArrayActive;
-          status = active ? `${syn.swordArrayCount} 剑齐发` : `攻伐 ${syn.attackCount}/3`;
+          status = active ? `${syn.swordArrayCount} 剑齐发` : '3攻 / 2剑';
           break;
         case 'frost_thunder':
           active = syn.frostThunderActive;
-          status = active ? '碎霜链雷' : '玄冰+紫霄';
+          status = active ? '碎霜链雷' : '玄冰 + 紫霄';
           break;
         case 'flame_guard':
           active = syn.flameGuardActive;
-          status = active ? '烈焰回灵' : '火系+护体';
+          status = active ? '烈焰回灵' : '火系 + 护体';
           break;
       }
 
