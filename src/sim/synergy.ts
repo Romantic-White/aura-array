@@ -1042,7 +1042,7 @@ export function computePlacementHints(
   const hints: PlacementHint[] = [];
   const baseRings = cloneRingsWithout(state.rings, excludeFrom);
   const beforeMatrix = evaluateBoardMatrix(baseRings);
-  const fromBench = !excludeFrom || excludeFrom.kind === 'bench';
+  const fromBench = !excludeFrom || excludeFrom.kind !== 'ring';
 
   let bestGlobalTrait: MatrixDeltaItem | null = null;
 

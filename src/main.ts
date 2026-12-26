@@ -1,5 +1,6 @@
 import './styles/main.css';
 import { AudioSynth } from './audio/synth.ts';
+import { SPIRIT_MAP } from './data/spirits.ts';
 import { CanvasRenderer, type DragVisualState } from './render/canvasRenderer.ts';
 import { AuraArrayEngine } from './sim/engine.ts';
 import type { SlotRef, SpiritInstance } from './types/game.ts';
@@ -18,7 +19,16 @@ interface ActivePointerDrag {
   dragging: boolean;
 }
 
+interface LockedBoardAttempt {
+  from: SlotRef;
+  startX: number;
+  startY: number;
+  toasted: boolean;
+}
+
 const TOUCH_DRAG_Y_OFFSET = 34;
+const COMBAT_BOARD_LOCKED_MSG =
+  '演阵中阵上器灵已锁定，可继续买商店、三合一与整理器灵囊';
 
 function bootstrap(): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
@@ -32,15 +42,18 @@ function bootstrap(): void {
   initGameTooltip();
 
   let activeDrag: ActivePointerDrag | null = null;
+  let lockedBoardAttempt: LockedBoardAttempt | null = null;
   let suppressClickUntil = 0;
 
   const hud = new HudController(engine, {
     onBenchPointerDown: (benchIndex, ev) => {
-      if (ev.button !== 0 || !engine.canEditFormation()) return;
-      const sp = engine.state.bench[benchIndex];
+      if (ev.button !== 0) return;
+      const ref: SlotRef = { kind: 'bench', index: benchIndex };
+      if (!engine.canDragSlot(ref)) return;
+      const sp = engine.getSlotContent(ref);
       if (!sp) return;
       activeDrag = {
-        from: { kind: 'bench', index: benchIndex },
+        from: ref,
         spirit: sp,
         pointerType: ev.pointerType,
         startX: ev.clientX,
@@ -57,7 +70,39 @@ function bootstrap(): void {
       engine.selectOrMoveSlot({ kind: 'bench', index: benchIndex });
     },
     onBenchHover: (benchIndex) => {
-      const next: SlotRef | null = benchIndex === null ? null : { kind: 'bench', index: benchIndex };
+      const next: SlotRef | null =
+        benchIndex === null ? null : { kind: 'bench', index: benchIndex };
+      if (!sameOptionalSlot(engine.state.hoveredSlot, next)) {
+        engine.state.hoveredSlot = next;
+        hud.syncInspectorOnly();
+      }
+    },
+    onOverflowPointerDown: (overflowIndex, ev) => {
+      if (ev.button !== 0) return;
+      const ref: SlotRef = { kind: 'overflow', index: overflowIndex };
+      if (!engine.canDragSlot(ref)) return;
+      const sp = engine.getSlotContent(ref);
+      if (!sp) return;
+      activeDrag = {
+        from: ref,
+        spirit: sp,
+        pointerType: ev.pointerType,
+        startX: ev.clientX,
+        startY: ev.clientY,
+        currentX: ev.clientX,
+        currentY: ev.clientY,
+        dragging: false,
+      };
+    },
+    onOverflowClick: (overflowIndex) => {
+      if (performance.now() < suppressClickUntil) {
+        return;
+      }
+      engine.selectOrMoveSlot({ kind: 'overflow', index: overflowIndex });
+    },
+    onOverflowHover: (overflowIndex) => {
+      const next: SlotRef | null =
+        overflowIndex === null ? null : { kind: 'overflow', index: overflowIndex };
       if (!sameOptionalSlot(engine.state.hoveredSlot, next)) {
         engine.state.hoveredSlot = next;
         hud.syncInspectorOnly();
@@ -100,7 +145,7 @@ function bootstrap(): void {
     }
 
     const sp = engine.getSlotContent(hit);
-    if (engine.canEditFormation() && sp) {
+    if (engine.canDragSlot(hit) && sp) {
       activeDrag = {
         from: hit,
         spirit: sp,
@@ -111,7 +156,27 @@ function bootstrap(): void {
         currentY: ev.clientY,
         dragging: false,
       };
+    } else if (
+      engine.state.mode === 'play' &&
+      engine.state.phase === 'combat' &&
+      sp
+    ) {
+      // Track drag attempt on locked board spirit during combat to show a helpful toast
+      lockedBoardAttempt = {
+        from: hit,
+        startX: ev.clientX,
+        startY: ev.clientY,
+        toasted: false,
+      };
     } else {
+      if (
+        engine.state.mode === 'play' &&
+        engine.state.phase === 'combat' &&
+        engine.state.selectedSlot &&
+        engine.state.selectedSlot.kind !== 'ring'
+      ) {
+        hud.showToast(COMBAT_BOARD_LOCKED_MSG, 'info');
+      }
       engine.selectOrMoveSlot(hit);
     }
   });
@@ -120,11 +185,34 @@ function bootstrap(): void {
     if (engine.state.mode === 'title') return;
     const isTouch = ev.pointerType === 'touch';
 
+    if (lockedBoardAttempt && !lockedBoardAttempt.toasted) {
+      if (
+        Math.hypot(
+          ev.clientX - lockedBoardAttempt.startX,
+          ev.clientY - lockedBoardAttempt.startY
+        ) > 7
+      ) {
+        lockedBoardAttempt.toasted = true;
+        hud.showToast(COMBAT_BOARD_LOCKED_MSG, 'info');
+      }
+    }
+
     if (activeDrag) {
       activeDrag.currentX = ev.clientX;
       activeDrag.currentY = ev.clientY;
-      if (!activeDrag.dragging && Math.hypot(ev.clientX - activeDrag.startX, ev.clientY - activeDrag.startY) > 7) {
+      if (
+        !activeDrag.dragging &&
+        Math.hypot(ev.clientX - activeDrag.startX, ev.clientY - activeDrag.startY) > 7
+      ) {
         activeDrag.dragging = true;
+      }
+      if (activeDrag.dragging) {
+        const hoveringSell = hud.hitTestSellZone(ev.clientX, ev.clientY);
+        hud.setDragSellState({
+          spirit: activeDrag.spirit,
+          from: activeDrag.from,
+          hovering: hoveringSell,
+        });
       }
     }
 
@@ -140,7 +228,11 @@ function bootstrap(): void {
         engine.state.hoveredSlot = hit;
         hud.syncInspectorOnly();
       }
-      if (engine.state.mode === 'play' && engine.state.phase === 'combat' && engine.canCastThunderStrike()) {
+      if (
+        engine.state.mode === 'play' &&
+        engine.state.phase === 'combat' &&
+        engine.canCastThunderStrike()
+      ) {
         canvas.style.cursor = 'crosshair';
       } else {
         canvas.style.cursor = hit
@@ -153,9 +245,20 @@ function bootstrap(): void {
   });
 
   window.addEventListener('pointerup', (ev) => {
+    if (lockedBoardAttempt) {
+      const attempt = lockedBoardAttempt;
+      lockedBoardAttempt = null;
+      if (!attempt.toasted) {
+        engine.selectOrMoveSlot(attempt.from);
+      }
+    }
+
     if (!activeDrag) return;
     const drag = activeDrag;
     activeDrag = null;
+
+    const droppedInSellZone = drag.dragging && hud.hitTestSellZone(ev.clientX, ev.clientY);
+    hud.setDragSellState(null);
 
     if (!drag.dragging) {
       // Treated as a clean click-select or click-move
@@ -166,7 +269,26 @@ function bootstrap(): void {
     }
 
     suppressClickUntil = performance.now() + 90;
-    // Check if dropped onto a bench slot (raw finger point)
+
+    // 1. TFT-style Drag-to-Sell drop zone check (highest priority when hovering sell overlay!)
+    if (droppedInSellZone) {
+      if (engine.canSellSlot(drag.from)) {
+        const refund = engine.getSellRefund(drag.spirit);
+        const name = SPIRIT_MAP[drag.spirit.defId].name;
+        if (engine.sellSpiritAt(drag.from)) {
+          hud.showToast(`已分解出售 ${name} · 返还 +${refund} 灵石`, 'sell');
+        }
+      } else if (engine.countAllSpirits() <= 1) {
+        hud.showToast('至少需保留 1 枚器灵护阵，无法出售最后一枚', 'warn');
+      } else {
+        hud.showToast(COMBAT_BOARD_LOCKED_MSG, 'info');
+      }
+      engine.state.selectedSlot = null;
+      hud.sync();
+      return;
+    }
+
+    // 2. Check if dropped onto a bench slot or overflow slot (raw pointer coordinates)
     const elUnder = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
     const benchEl = elUnder?.closest<HTMLElement>('.bench-slot');
     if (benchEl && benchEl.dataset.benchIndex !== undefined) {
@@ -178,14 +300,28 @@ function bootstrap(): void {
       }
     }
 
-    // Check if dropped onto a ring slot on the canvas (apply touch upward offset so drop matches ghost!)
+    const overflowEl = elUnder?.closest<HTMLElement>('.overflow-slot');
+    if (overflowEl && overflowEl.dataset.overflowIndex !== undefined) {
+      const idx = Number(overflowEl.dataset.overflowIndex);
+      if (!Number.isNaN(idx)) {
+        engine.moveOrSwapSlots(drag.from, { kind: 'overflow', index: idx });
+        engine.state.selectedSlot = null;
+        return;
+      }
+    }
+
+    // 3. Check if dropped onto a ring slot on the canvas (apply touch upward offset so drop matches ghost!)
     const isTouch = drag.pointerType === 'touch' || ev.pointerType === 'touch';
     const dropY = isTouch ? ev.clientY - TOUCH_DRAG_Y_OFFSET : ev.clientY;
     const world = renderer.clientToWorld(ev.clientX, dropY);
     const hit = renderer.hitTestRingSlot(engine.state, world.x, world.y, isTouch);
     if (hit) {
-      engine.moveOrSwapSlots(drag.from, hit);
-      engine.state.selectedSlot = null;
+      if (engine.canEditFormation()) {
+        engine.moveOrSwapSlots(drag.from, hit);
+        engine.state.selectedSlot = null;
+      } else if (engine.state.mode === 'play' && engine.state.phase === 'combat') {
+        hud.showToast(COMBAT_BOARD_LOCKED_MSG, 'info');
+      }
       return;
     }
 
@@ -194,8 +330,10 @@ function bootstrap(): void {
   });
 
   window.addEventListener('pointercancel', () => {
+    lockedBoardAttempt = null;
     if (activeDrag) {
       activeDrag = null;
+      hud.setDragSellState(null);
       engine.state.uiVersion += 1;
     }
   });

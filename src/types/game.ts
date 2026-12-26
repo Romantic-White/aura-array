@@ -286,7 +286,8 @@ export interface RingState {
 
 export type SlotRef =
   | { kind: 'ring'; ring: RingIndex; slot: number }
-  | { kind: 'bench'; index: number };
+  | { kind: 'bench'; index: number }
+  | { kind: 'overflow'; index: number };
 
 export interface SynergyDef {
   kind: SynergyKind;
@@ -831,6 +832,7 @@ export interface GameState {
 
   rings: [RingState, RingState, RingState];
   bench: Array<SpiritInstance | null>;
+  overflowBench: SpiritInstance[];
   shop: ShopOffer[];
   passives: Partial<Record<PassiveId, number>>;
   draftOptions: DraftOption[];

@@ -182,6 +182,7 @@ interface StashedPlayRun {
   thunderMaxCooldown: number;
   rings: [RingState, RingState, RingState];
   bench: Array<SpiritInstance | null>;
+  overflowBench: SpiritInstance[];
   shop: ShopOffer[];
   passives: Partial<Record<PassiveId, number>>;
   draftOptions: DraftOption[];
@@ -361,6 +362,7 @@ export class AuraArrayEngine {
         },
       ],
       bench: Array(BENCH_SIZE).fill(null),
+      overflowBench: [],
       shop: [],
       passives: {},
       draftOptions: [],
@@ -477,6 +479,7 @@ export class AuraArrayEngine {
         thunderMaxCooldown: s.thunderMaxCooldown,
         rings: [s.rings[0], s.rings[1], s.rings[2]],
         bench: [...s.bench],
+        overflowBench: [...s.overflowBench],
         shop: [...s.shop],
         passives: { ...s.passives },
         draftOptions: [...s.draftOptions],
@@ -652,6 +655,7 @@ export class AuraArrayEngine {
     s.thunderMaxCooldown = saved.thunderMaxCooldown;
     s.rings = saved.rings;
     s.bench = saved.bench;
+    s.overflowBench = saved.overflowBench;
     s.shop = saved.shop;
     s.passives = saved.passives;
     s.draftOptions = saved.draftOptions;
@@ -742,6 +746,7 @@ export class AuraArrayEngine {
       },
     ];
     s.bench = Array(BENCH_SIZE).fill(null);
+    s.overflowBench = [];
 
     const starterSwordTier: SpiritTier = bonuses.openingRelicLevel >= 2 ? 2 : 1;
     s.rings[0].slots[0] = this.createSpirit('celadon_sword', starterSwordTier);
@@ -884,6 +889,7 @@ export class AuraArrayEngine {
       { index: 2, angle: -Math.PI / 2, dir: preset.ringDirs[2], slots: Array(8).fill(null) },
     ];
     s.bench = Array(BENCH_SIZE).fill(null);
+    s.overflowBench = [];
 
     for (const p of preset.placements) {
       const ring = s.rings[p.ring];
@@ -958,12 +964,25 @@ export class AuraArrayEngine {
     if (ref.kind === 'bench') {
       return this.state.bench[ref.index] ?? null;
     }
+    if (ref.kind === 'overflow') {
+      return this.state.overflowBench[ref.index] ?? null;
+    }
     return this.state.rings[ref.ring].slots[ref.slot] ?? null;
   }
 
   private setSlotContent(ref: SlotRef, spirit: SpiritInstance | null): void {
     if (ref.kind === 'bench') {
       this.state.bench[ref.index] = spirit;
+    } else if (ref.kind === 'overflow') {
+      if (spirit === null) {
+        if (ref.index >= 0 && ref.index < this.state.overflowBench.length) {
+          this.state.overflowBench.splice(ref.index, 1);
+        }
+      } else if (ref.index >= 0 && ref.index < this.state.overflowBench.length) {
+        this.state.overflowBench[ref.index] = spirit;
+      } else {
+        this.state.overflowBench.push(spirit);
+      }
     } else {
       this.state.rings[ref.ring].slots[ref.slot] = spirit;
     }
@@ -973,11 +992,43 @@ export class AuraArrayEngine {
     return this.state.mode === 'play' && this.state.phase === 'prep';
   }
 
+  canUseShopAndBench(): boolean {
+    return (
+      this.state.mode === 'play' &&
+      (this.state.phase === 'prep' || this.state.phase === 'combat')
+    );
+  }
+
+  canDragSlot(ref: SlotRef): boolean {
+    if (!this.getSlotContent(ref)) return false;
+    return ref.kind === 'ring' ? this.canEditFormation() : this.canUseShopAndBench();
+  }
+
+  canUpgradeSlot(ref: SlotRef): boolean {
+    const sp = this.getSlotContent(ref);
+    if (!sp || sp.tier >= 3) return false;
+    return ref.kind === 'ring' ? this.canEditFormation() : this.canUseShopAndBench();
+  }
+
+  canSellSlot(ref: SlotRef): boolean {
+    if (!this.getSlotContent(ref)) return false;
+    if (this.countAllSpirits() <= 1) return false;
+    return ref.kind === 'ring' ? this.canEditFormation() : this.canUseShopAndBench();
+  }
+
+  getSellRefund(spirit: SpiritInstance): number {
+    const def = SPIRIT_MAP[spirit.defId];
+    return Math.max(
+      2,
+      Math.round(def.cost * (spirit.tier === 1 ? 0.6 : spirit.tier === 2 ? 1.5 : 3.2))
+    );
+  }
+
   selectOrMoveSlot(target: SlotRef): boolean {
     const s = this.state;
     const targetSpirit = this.getSlotContent(target);
 
-    if (!this.canEditFormation()) {
+    if (!this.canUseShopAndBench()) {
       s.selectedSlot = targetSpirit ? target : null;
       this.bumpUi();
       return false;
@@ -999,6 +1050,14 @@ export class AuraArrayEngine {
       return false;
     }
 
+    // During combat, active on-board ring slots cannot be moved/swapped; allow inspecting them instead
+    if (!this.canEditFormation() && (s.selectedSlot.kind === 'ring' || target.kind === 'ring')) {
+      s.selectedSlot = targetSpirit ? target : null;
+      if (targetSpirit) this.audio.playClick();
+      this.bumpUi();
+      return false;
+    }
+
     const moved = this.moveOrSwapSlots(s.selectedSlot, target);
     s.selectedSlot = null;
     this.bumpUi();
@@ -1006,15 +1065,40 @@ export class AuraArrayEngine {
   }
 
   moveOrSwapSlots(from: SlotRef, to: SlotRef): boolean {
-    if (!this.canEditFormation()) return false;
     if (this.sameSlot(from, to)) return false;
+    const touchesBoard = from.kind === 'ring' || to.kind === 'ring';
+    if (touchesBoard) {
+      if (!this.canEditFormation()) return false;
+    } else if (!this.canUseShopAndBench()) {
+      return false;
+    }
 
     const src = this.getSlotContent(from);
     if (!src) return false;
     const dst = this.getSlotContent(to);
 
-    this.setSlotContent(to, src);
-    this.setSlotContent(from, dst);
+    if (from.kind === 'overflow' && to.kind === 'overflow') {
+      if (!dst) return false;
+      this.state.overflowBench[to.index] = src;
+      this.state.overflowBench[from.index] = dst;
+    } else if (from.kind === 'overflow') {
+      if (dst === null) {
+        // Move out of overflow into an empty bench or ring slot and shrink overflow cleanly
+        this.setSlotContent(to, src);
+        this.state.overflowBench.splice(from.index, 1);
+      } else {
+        // Swap overflow spirit with occupied bench or ring slot
+        this.setSlotContent(to, src);
+        this.state.overflowBench[from.index] = dst;
+      }
+    } else if (to.kind === 'overflow') {
+      if (dst === null) return false;
+      this.state.overflowBench[to.index] = src;
+      this.setSlotContent(from, dst);
+    } else {
+      this.setSlotContent(to, src);
+      this.setSlotContent(from, dst);
+    }
 
     if (to.kind === 'ring') {
       this.audio.playPlace(to.ring);
@@ -1024,9 +1108,11 @@ export class AuraArrayEngine {
       this.audio.playSwap();
     }
 
-    this.recomputeSynergies(true);
-    this.syncShieldArcs();
-    this.syncPhoenixOrbiters(0);
+    if (touchesBoard) {
+      this.recomputeSynergies(true);
+      this.syncShieldArcs();
+      this.syncPhoenixOrbiters(0);
+    }
     if (this.state.autoMerge) {
       this.performAllMerges();
     }
@@ -1060,7 +1146,7 @@ export class AuraArrayEngine {
   }
 
   upgradeSpiritAt(ref: SlotRef): boolean {
-    if (!this.canEditFormation()) return false;
+    if (!this.canUpgradeSlot(ref)) return false;
     const spirit = this.getSlotContent(ref);
     if (!spirit || spirit.tier >= 3) return false;
     const cost = this.getDirectUpgradeCost(spirit);
@@ -1104,27 +1190,31 @@ export class AuraArrayEngine {
   }
 
   sellSpiritAt(ref: SlotRef): boolean {
-    if (!this.canEditFormation()) return false;
+    if (!this.canSellSlot(ref)) return false;
     const spirit = this.getSlotContent(ref);
     if (!spirit) return false;
 
-    const totalCount = this.countAllSpirits();
-    if (totalCount <= 1) return false;
-
-    const def = SPIRIT_MAP[spirit.defId];
-    const refund = Math.max(
-      2,
-      Math.round(def.cost * (spirit.tier === 1 ? 0.6 : spirit.tier === 2 ? 1.5 : 3.2))
-    );
+    const refund = this.getSellRefund(spirit);
     this.setSlotContent(ref, null);
     this.state.essence += refund;
-    if (this.state.selectedSlot && this.sameSlot(this.state.selectedSlot, ref)) {
-      this.state.selectedSlot = null;
+    this.state.essenceGainFlash = 1.0;
+    if (this.state.selectedSlot) {
+      if (this.sameSlot(this.state.selectedSlot, ref)) {
+        this.state.selectedSlot = null;
+      } else if (
+        ref.kind === 'overflow' &&
+        this.state.selectedSlot.kind === 'overflow' &&
+        this.state.selectedSlot.index > ref.index
+      ) {
+        this.state.selectedSlot = { kind: 'overflow', index: this.state.selectedSlot.index - 1 };
+      }
     }
-    this.audio.playSwap();
-    this.recomputeSynergies(true);
-    this.syncShieldArcs();
-    this.syncPhoenixOrbiters(0);
+    this.audio.playEssenceCollect();
+    if (ref.kind === 'ring') {
+      this.recomputeSynergies(true);
+      this.syncShieldArcs();
+      this.syncPhoenixOrbiters(0);
+    }
     this.bumpUi();
     return true;
   }
@@ -1132,12 +1222,13 @@ export class AuraArrayEngine {
   sameSlot(a: SlotRef, b: SlotRef): boolean {
     if (a.kind !== b.kind) return false;
     if (a.kind === 'bench' && b.kind === 'bench') return a.index === b.index;
+    if (a.kind === 'overflow' && b.kind === 'overflow') return a.index === b.index;
     if (a.kind === 'ring' && b.kind === 'ring') return a.ring === b.ring && a.slot === b.slot;
     return false;
   }
 
   countAllSpirits(): number {
-    let count = 0;
+    let count = this.state.overflowBench.length;
     for (const r of this.state.rings) {
       for (const sp of r.slots) if (sp) count += 1;
     }
@@ -1157,6 +1248,168 @@ export class AuraArrayEngine {
     return this.state.bench.findIndex((s) => s === null);
   }
 
+  private findMatchingSpiritRefs(defId: SpiritId, tier: SpiritTier): SlotRef[] {
+    const refs: SlotRef[] = [];
+    // Priority: board (ring) > bench > overflowBench so on-board units stay upgraded in-place!
+    for (const ring of this.state.rings) {
+      ring.slots.forEach((sp, slot) => {
+        if (sp && sp.defId === defId && sp.tier === tier) {
+          refs.push({ kind: 'ring', ring: ring.index, slot });
+        }
+      });
+    }
+    this.state.bench.forEach((sp, index) => {
+      if (sp && sp.defId === defId && sp.tier === tier) {
+        refs.push({ kind: 'bench', index });
+      }
+    });
+    this.state.overflowBench.forEach((sp, index) => {
+      if (sp && sp.defId === defId && sp.tier === tier) {
+        refs.push({ kind: 'overflow', index });
+      }
+    });
+    return refs;
+  }
+
+  canPurchaseTriggerMerge(defId: SpiritId, tier: SpiritTier = 1): boolean {
+    if (tier >= 3) return false;
+    return this.findMatchingSpiritRefs(defId, tier).length >= 2;
+  }
+
+  getDraftSpiritPlacementOutcome(
+    defId: SpiritId,
+    tier: SpiritTier = 1
+  ): 'merge' | 'bench' | 'overflow' {
+    if (this.canPurchaseTriggerMerge(defId, tier)) return 'merge';
+    if (this.findEmptyBenchIndex() !== -1) return 'bench';
+    return 'overflow';
+  }
+
+  getShopOfferBuyState(offer: ShopOffer): {
+    canBuy: boolean;
+    directMerge: boolean;
+    fullBlocked: boolean;
+    shortage: number;
+  } {
+    const s = this.state;
+    if (offer.purchased) {
+      return { canBuy: false, directMerge: false, fullBlocked: false, shortage: 0 };
+    }
+    const canShop = this.canUseShopAndBench();
+    const directMerge = this.canPurchaseTriggerMerge(offer.defId, offer.tier);
+    const hasBenchSpace = this.findEmptyBenchIndex() !== -1;
+    const hasPrepBoardSpace =
+      this.canEditFormation() && s.rings.some((r) => r.slots.some((slot) => slot === null));
+    const hasRoomOrMerge = directMerge || hasBenchSpace || hasPrepBoardSpace;
+    const shortage = Math.max(0, offer.cost - s.essence);
+    const canBuy = canShop && shortage === 0 && hasRoomOrMerge;
+    const fullBlocked = canShop && shortage === 0 && !hasRoomOrMerge;
+    return { canBuy, directMerge, fullBlocked, shortage };
+  }
+
+  private emitMergeCelebration(
+    keepRef: SlotRef,
+    defId: SpiritId,
+    nextTier: 2 | 3,
+    isDirectFullBench = false
+  ): void {
+    const def = SPIRIT_MAP[defId];
+    const prefix = isDirectFullBench ? '✦ 满囊直合 · ' : '';
+    const msg = `${prefix}${def.name} 三合一升${nextTier}阶 (+1石)`;
+    if (keepRef.kind === 'ring') {
+      const pos = getSlotPosition(this.state.rings[keepRef.ring], keepRef.slot);
+      this.state.ripples.push({
+        x: pos.x,
+        y: pos.y,
+        radius: 10,
+        maxRadius: 82,
+        color: def.visual.primary,
+        life: 0.72,
+        maxLife: 0.72,
+        style: 'merge',
+      });
+      this.spawnBurstParticles(pos.x, pos.y, PALETTE.gold, 24);
+      this.pushSealCallout(pos.x, pos.y - 18, msg, PALETTE.gold, 14, 1.45);
+    } else {
+      this.state.ripples.push({
+        x: 0,
+        y: 0,
+        radius: CORE_RADIUS,
+        maxRadius: WORLD_RADIUS * 0.52,
+        color: def.visual.primary,
+        life: 0.62,
+        maxLife: 0.62,
+        style: 'merge',
+      });
+      this.spawnBurstParticles(0, -CORE_RADIUS - 18, PALETTE.gold, 18);
+      this.pushSealCallout(0, -CORE_RADIUS - 32, msg, PALETTE.gold, 14, 1.45);
+    }
+  }
+
+  private upgradeSpiritInPlace(spirit: SpiritInstance, nextTier: 2 | 3): void {
+    const def = SPIRIT_MAP[spirit.defId];
+    spirit.tier = nextTier;
+    spirit.maxCooldown = def.cooldown * getTierCooldownScale(nextTier);
+    spirit.cooldown = Math.min(spirit.cooldown, spirit.maxCooldown);
+    spirit.castFlash = 1.0;
+  }
+
+  private removeConsumedSlots(refs: SlotRef[]): void {
+    // Splice overflow slots from highest index downward so indices never shift under us
+    const overflowIndices = refs
+      .filter((r): r is { kind: 'overflow'; index: number } => r.kind === 'overflow')
+      .map((r) => r.index)
+      .sort((a, b) => b - a);
+    for (const r of refs) {
+      if (r.kind !== 'overflow') {
+        this.setSlotContent(r, null);
+      }
+      if (this.state.selectedSlot && this.sameSlot(this.state.selectedSlot, r)) {
+        this.state.selectedSlot = null;
+      }
+    }
+    for (const idx of overflowIndices) {
+      if (idx >= 0 && idx < this.state.overflowBench.length) {
+        this.state.overflowBench.splice(idx, 1);
+      }
+    }
+  }
+
+  private mergeDirectIncoming(
+    defId: SpiritId,
+    tier: SpiritTier,
+    isDirectFullBench = true
+  ): boolean {
+    if (tier >= 3) return false;
+    const matches = this.findMatchingSpiritRefs(defId, tier);
+    if (matches.length < 2) return false;
+
+    const keepRef = matches[0];
+    const consumeRef = matches[1];
+    const keepSpirit = this.getSlotContent(keepRef);
+    if (!keepSpirit) return false;
+
+    const nextTier = (tier + 1) as 2 | 3;
+    this.upgradeSpiritInPlace(keepSpirit, nextTier);
+    this.removeConsumedSlots([consumeRef]);
+
+    this.state.totalMerges += 1;
+    this.state.essence += 1;
+    this.state.essenceGainFlash = 1.0;
+    this.audio.playMerge(nextTier);
+    this.emitMergeCelebration(keepRef, defId, nextTier, isDirectFullBench);
+
+    this.recomputeSynergies(true);
+    this.trackPeakSynergies();
+    this.syncShieldArcs();
+    this.syncPhoenixOrbiters(0);
+
+    // Chain-merge if this Lv.2 completes a Lv.3!
+    this.performAllMerges();
+    this.bumpUi();
+    return true;
+  }
+
   addSpiritToBenchOrRing(defId: SpiritId, tier: SpiritTier = 1): SlotRef | null {
     const emptyBench = this.findEmptyBenchIndex();
     if (emptyBench !== -1) {
@@ -1165,16 +1418,18 @@ export class AuraArrayEngine {
       this.bumpUi();
       return { kind: 'bench', index: emptyBench };
     }
-    for (const ring of this.state.rings) {
-      const idx = ring.slots.findIndex((s) => s === null);
-      if (idx !== -1) {
-        ring.slots[idx] = this.createSpirit(defId, tier);
-        this.recomputeSynergies(true);
-        this.syncShieldArcs();
-        this.syncPhoenixOrbiters(0);
-        if (this.state.autoMerge) this.performAllMerges();
-        this.bumpUi();
-        return { kind: 'ring', ring: ring.index, slot: idx };
+    if (this.canEditFormation()) {
+      for (const ring of this.state.rings) {
+        const idx = ring.slots.findIndex((s) => s === null);
+        if (idx !== -1) {
+          ring.slots[idx] = this.createSpirit(defId, tier);
+          this.recomputeSynergies(true);
+          this.syncShieldArcs();
+          this.syncPhoenixOrbiters(0);
+          if (this.state.autoMerge) this.performAllMerges();
+          this.bumpUi();
+          return { kind: 'ring', ring: ring.index, slot: idx };
+        }
       }
     }
     return null;
@@ -1183,6 +1438,7 @@ export class AuraArrayEngine {
   findMergeCandidates(): MergeCandidate[] {
     const groups = new Map<string, { defId: SpiritId; tier: SpiritTier; locations: SlotRef[] }>();
 
+    // Priority order: ring > bench > overflow so board units always stay on the board when merging!
     for (const ring of this.state.rings) {
       ring.slots.forEach((sp, slot) => {
         if (!sp || sp.tier >= 3) return;
@@ -1197,6 +1453,13 @@ export class AuraArrayEngine {
       const key = `${sp.defId}:${sp.tier}`;
       const entry = groups.get(key) ?? { defId: sp.defId, tier: sp.tier, locations: [] };
       entry.locations.push({ kind: 'bench', index });
+      groups.set(key, entry);
+    });
+    this.state.overflowBench.forEach((sp, index) => {
+      if (!sp || sp.tier >= 3) return;
+      const key = `${sp.defId}:${sp.tier}`;
+      const entry = groups.get(key) ?? { defId: sp.defId, tier: sp.tier, locations: [] };
+      entry.locations.push({ kind: 'overflow', index });
       groups.set(key, entry);
     });
 
@@ -1225,44 +1488,23 @@ export class AuraArrayEngine {
       const consumeB = c.locations[2];
       const nextTier = (c.tier + 1) as 2 | 3;
 
-      const upgraded = this.createSpirit(c.defId, nextTier);
-      upgraded.castFlash = 1.0;
+      const keepSpirit = this.getSlotContent(keepRef);
+      if (!keepSpirit) break;
 
-      this.setSlotContent(keepRef, upgraded);
-      this.setSlotContent(consumeA, null);
-      this.setSlotContent(consumeB, null);
+      // Upgrade in-place so active combat units keep their uid & projectiles seamlessly!
+      this.upgradeSpiritInPlace(keepSpirit, nextTier);
+      this.removeConsumedSlots([consumeA, consumeB]);
 
       this.state.totalMerges += 1;
       this.state.essence += 1;
+      this.state.essenceGainFlash = 1.0;
       mergedCount += 1;
       this.audio.playMerge(nextTier);
-
-      if (keepRef.kind === 'ring') {
-        const pos = getSlotPosition(this.state.rings[keepRef.ring], keepRef.slot);
-        const color = SPIRIT_MAP[c.defId].visual.primary;
-        this.state.ripples.push({
-          x: pos.x,
-          y: pos.y,
-          radius: 10,
-          maxRadius: 76,
-          color,
-          life: 0.72,
-          maxLife: 0.72,
-          style: 'merge',
-        });
-        this.spawnBurstParticles(pos.x, pos.y, PALETTE.gold, 24);
-        this.pushSealCallout(
-          pos.x,
-          pos.y - 18,
-          `${SPIRIT_MAP[c.defId].name} 三合一升${nextTier}阶 (+1石)`,
-          PALETTE.gold,
-          13.5,
-          1.4
-        );
-      }
+      this.emitMergeCelebration(keepRef, c.defId, nextTier, false);
     }
     if (mergedCount > 0) {
       this.recomputeSynergies(true);
+      this.trackPeakSynergies();
       this.syncShieldArcs();
       this.syncPhoenixOrbiters(0);
       this.bumpUi();
@@ -1328,7 +1570,7 @@ export class AuraArrayEngine {
 
   private topUpShopOffers(): void {
     const s = this.state;
-    if (s.mode !== 'play' || s.phase !== 'prep') return;
+    if (!this.canUseShopAndBench()) return;
     const targetCount = this.getShopSlotCount();
     if (s.shop.length >= targetCount) return;
 
@@ -1348,7 +1590,7 @@ export class AuraArrayEngine {
     const bonuses = computeMetaBonuses(this.meta);
     const cost = this.getRerollCost();
     if (chargeCost) {
-      if (!this.canEditFormation() || s.essence < cost) return false;
+      if (!this.canUseShopAndBench() || s.essence < cost) return false;
       s.essence -= cost;
       this.audio.playSwap();
     }
@@ -1364,20 +1606,29 @@ export class AuraArrayEngine {
   }
 
   buyShopOffer(offerId: string): boolean {
-    if (!this.canEditFormation()) return false;
+    if (!this.canUseShopAndBench()) return false;
     const s = this.state;
     const offer = s.shop.find((o) => o.id === offerId);
-    if (!offer || offer.purchased || s.essence < offer.cost) return false;
+    if (!offer) return false;
 
-    const hasSpace =
-      this.findEmptyBenchIndex() !== -1 ||
-      s.rings.some((r) => r.slots.some((slot) => slot === null));
-    if (!hasSpace) return false;
+    const buyState = this.getShopOfferBuyState(offer);
+    if (!buyState.canBuy) return false;
 
     s.essence -= offer.cost;
     offer.purchased = true;
-    this.addSpiritToBenchOrRing(offer.defId, offer.tier);
-    this.audio.playPlace(offer.tier === 2 ? 0 : 1);
+
+    const benchFull = this.findEmptyBenchIndex() === -1;
+    if (buyState.directMerge && (benchFull || s.autoMerge)) {
+      this.mergeDirectIncoming(offer.defId, offer.tier, benchFull);
+    } else {
+      const placed = this.addSpiritToBenchOrRing(offer.defId, offer.tier);
+      if (!placed && buyState.directMerge) {
+        this.mergeDirectIncoming(offer.defId, offer.tier, true);
+      } else {
+        this.audio.playPlace(offer.tier === 2 ? 0 : 1);
+      }
+    }
+
     if (s.tutorialStep === 2) {
       s.tutorialStep = 3;
     }
@@ -1566,11 +1817,30 @@ export class AuraArrayEngine {
     if (!opt) return false;
 
     if (opt.kind === 'spirit') {
-      const placed = this.addSpiritToBenchOrRing(opt.spiritId, opt.tier);
-      if (!placed) {
-        s.essence += SPIRIT_MAP[opt.spiritId].cost * (opt.tier === 2 ? 2 : 1);
+      const outcome = this.getDraftSpiritPlacementOutcome(opt.spiritId, opt.tier);
+      const def = SPIRIT_MAP[opt.spiritId];
+      if (outcome === 'merge') {
+        this.mergeDirectIncoming(opt.spiritId, opt.tier, this.findEmptyBenchIndex() === -1);
+      } else if (outcome === 'bench') {
+        const emptyBench = this.findEmptyBenchIndex();
+        if (emptyBench !== -1) {
+          s.bench[emptyBench] = this.createSpirit(opt.spiritId, opt.tier);
+          if (s.autoMerge) this.performAllMerges();
+        }
+        this.audio.playPlace(0);
+      } else {
+        // Zero-loss overflow tray: NEVER drop or silently auto-sell the reward!
+        s.overflowBench.push(this.createSpirit(opt.spiritId, opt.tier));
+        this.audio.playPlace(1);
+        this.pushSealCallout(
+          0,
+          -CORE_RADIUS - 32,
+          `📦 ${def.name} 已存入暂存灵匣`,
+          PALETTE.gold,
+          14,
+          1.6
+        );
       }
-      this.audio.playPlace(0);
     } else if (opt.kind === 'essence') {
       s.essence += opt.amount;
       this.healCore(opt.healAmount, false);

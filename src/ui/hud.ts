@@ -89,6 +89,15 @@ export interface HudCallbacks {
   onBenchPointerDown: (benchIndex: number, ev: PointerEvent) => void;
   onBenchClick: (benchIndex: number) => void;
   onBenchHover: (benchIndex: number | null) => void;
+  onOverflowPointerDown: (overflowIndex: number, ev: PointerEvent) => void;
+  onOverflowClick: (overflowIndex: number) => void;
+  onOverflowHover: (overflowIndex: number | null) => void;
+}
+
+export interface DragSellState {
+  spirit: SpiritInstance;
+  from: SlotRef;
+  hovering: boolean;
 }
 
 export class HudController {
@@ -116,9 +125,13 @@ export class HudController {
   private elShopCapPill: HTMLSpanElement | null = null;
   private activeMobileTab: 'shop' | 'synergy' | 'rings' = 'shop';
   private lastTutorialStepForMobileTab = 0;
+  private toastTimerId: number | null = null;
+  private lastDragSellKey = '';
 
   // Static DOM references
   private readonly elStageWrap = document.getElementById('stage-wrap')!;
+  private readonly elHudToast = document.getElementById('hud-toast')!;
+  private readonly elMobileSellDropzone = document.getElementById('mobile-sell-dropzone')!;
   private readonly elMobileTabBar = document.getElementById('mobile-tab-bar')!;
   private readonly elMobileTabSynergyBadge = document.getElementById('mobile-tab-synergy-badge')!;
   private readonly elMobileTabRingsDot = document.getElementById('mobile-tab-rings-dot')!;
@@ -171,8 +184,14 @@ export class HudController {
 
   private readonly elPlayDock = document.getElementById('play-dock')!;
   private readonly elDockBenchCard = document.getElementById('dock-bench-card')!;
+  private readonly elBenchTip = document.getElementById('bench-tip')!;
   private readonly elBenchRuleHint = document.getElementById('bench-rule-hint')!;
   private readonly elBenchSlots = document.getElementById('bench-slots')!;
+  private readonly elDockOverflowCard = document.getElementById('dock-overflow-card')!;
+  private readonly elOverflowCountPill = document.getElementById('overflow-count-pill')!;
+  private readonly elOverflowSlots = document.getElementById('overflow-slots')!;
+  private readonly elDockShopCard = document.getElementById('dock-shop-card')!;
+  private readonly elShopSellOverlay = document.getElementById('shop-sell-overlay')!;
   private readonly elShopOffers = document.getElementById('shop-offers')!;
   private readonly elShopWishlistBar = document.getElementById('shop-wishlist-bar')!;
   private readonly elBtnMerge = document.getElementById('btn-merge') as HTMLButtonElement;
@@ -531,6 +550,116 @@ export class HudController {
     return false;
   }
 
+  showToast(text: string, tone: 'info' | 'gold' | 'sell' | 'warn' = 'info'): void {
+    this.elHudToast.textContent = text;
+    this.elHudToast.className = `hud-toast is-${tone}`;
+    if (this.toastTimerId !== null) {
+      window.clearTimeout(this.toastTimerId);
+    }
+    this.toastTimerId = window.setTimeout(() => {
+      this.elHudToast.classList.add('is-hidden');
+      this.toastTimerId = null;
+    }, 2400);
+  }
+
+  private isShopSellOverlayVisibleOnScreen(): boolean {
+    const rect = this.elDockShopCard.getBoundingClientRect();
+    return (
+      rect.width > 40 &&
+      rect.height > 40 &&
+      rect.top < window.innerHeight - 36 &&
+      rect.bottom > 48
+    );
+  }
+
+  setDragSellState(drag: DragSellState | null): void {
+    if (!drag || this.engine.state.mode !== 'play') {
+      if (this.lastDragSellKey !== '') {
+        this.lastDragSellKey = '';
+        this.elShopSellOverlay.classList.add('is-hidden');
+        this.elShopSellOverlay.classList.remove('is-hovering', 'is-blocked');
+        this.elDockShopCard.classList.remove('is-sell-active', 'is-sell-hovering');
+        this.elMobileSellDropzone.classList.add('is-hidden');
+        this.elMobileSellDropzone.classList.remove('is-hovering', 'is-blocked');
+      }
+      return;
+    }
+
+    const canSell = this.engine.canSellSlot(drag.from);
+    const refund = this.engine.getSellRefund(drag.spirit);
+    const def = SPIRIT_MAP[drag.spirit.defId];
+    const shopVisible = this.isShopSellOverlayVisibleOnScreen();
+    const key = `${drag.spirit.uid}:${canSell ? 1 : 0}:${drag.hovering ? 1 : 0}:${shopVisible ? 1 : 0}`;
+    if (key === this.lastDragSellKey) return;
+    this.lastDragSellKey = key;
+
+    const mainTitle = !canSell
+      ? '至少保留 1 枚器灵护阵'
+      : drag.hovering
+        ? `松手立即出售 · +${refund} 灵石`
+        : '拖至此分解出售';
+    const subLine = !canSell
+      ? `${def.name} 为场上最后一枚器灵，无法出售`
+      : drag.hovering
+        ? `分解「${def.name}（${TIER_NAMES[drag.spirit.tier]}）」即刻入账`
+        : `返还 +${refund} 灵石 · ${def.name}（${TIER_NAMES[drag.spirit.tier]}）`;
+
+    if (shopVisible) {
+      this.elShopSellOverlay.innerHTML = `
+        <span class="sell-zone-seal" aria-hidden="true">${drag.hovering && canSell ? '售' : '❖'}</span>
+        <strong class="sell-zone-title">${mainTitle}</strong>
+        <span class="sell-zone-sub">${subLine}</span>
+      `;
+      this.elShopSellOverlay.classList.remove('is-hidden');
+      this.elShopSellOverlay.classList.toggle('is-hovering', drag.hovering && canSell);
+      this.elShopSellOverlay.classList.toggle('is-blocked', !canSell);
+      this.elDockShopCard.classList.add('is-sell-active');
+      this.elDockShopCard.classList.toggle('is-sell-hovering', drag.hovering && canSell);
+      this.elMobileSellDropzone.classList.add('is-hidden');
+    } else {
+      // Mobile fallback when player drags from canvas while Synergy or Rings tab is open
+      this.elShopSellOverlay.classList.add('is-hidden');
+      this.elDockShopCard.classList.remove('is-sell-active', 'is-sell-hovering');
+      this.elMobileSellDropzone.innerHTML = `
+        <span class="sell-zone-seal is-mini" aria-hidden="true">售</span>
+        <span class="mobile-sell-text"><strong>${mainTitle}</strong><em>${canSell ? `返还 +${refund} 灵石` : '无法出售'}</em></span>
+      `;
+      this.elMobileSellDropzone.classList.remove('is-hidden');
+      this.elMobileSellDropzone.classList.toggle('is-hovering', drag.hovering && canSell);
+      this.elMobileSellDropzone.classList.toggle('is-blocked', !canSell);
+    }
+  }
+
+  hitTestSellZone(clientX: number, clientY: number): boolean {
+    if (!this.elShopSellOverlay.classList.contains('is-hidden')) {
+      const r = this.elDockShopCard.getBoundingClientRect();
+      if (
+        r.width > 0 &&
+        r.height > 0 &&
+        clientX >= r.left &&
+        clientX <= r.right &&
+        clientY >= r.top &&
+        clientY <= r.bottom
+      ) {
+        return true;
+      }
+    }
+    if (!this.elMobileSellDropzone.classList.contains('is-hidden')) {
+      const r = this.elMobileSellDropzone.getBoundingClientRect();
+      if (
+        r.width > 0 &&
+        r.height > 0 &&
+        clientX >= r.left &&
+        clientX <= r.right &&
+        clientY >= r.top &&
+        clientY <= r.bottom
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /**
    * Called from main animation loop.
    * Rebuilds DOM panels strictly when state.uiVersion changes;
@@ -551,6 +680,7 @@ export class HudController {
       this.syncTutorial();
       this.syncInspector();
       this.syncBench();
+      this.syncOverflowBench();
       this.syncShopAndMerge();
       this.syncModal();
       this.syncLiveReadouts();
@@ -817,7 +947,7 @@ export class HudController {
           isThunderReady = true;
         } else {
           ctaText = `⚡ 天雷蓄势 ${s.thunderCooldown.toFixed(1)}s`;
-          ctaSub = `演阵中 ${s.waveDefeatedEnemies}/${s.waveTotalEnemies} · 随时调三环转向`;
+          ctaSub = `演阵中 ${s.waveDefeatedEnemies}/${s.waveTotalEnemies} · 可买商店、三合一与调转向`;
           ctaDisabled = true;
           isThunderCharging = true;
         }
@@ -1454,10 +1584,7 @@ export class HudController {
     const power = Math.round(def.basePower * getTierPowerScale(spirit.tier));
     const cd = spirit.maxCooldown.toFixed(2);
     const upgradeCost = this.engine.getDirectUpgradeCost(spirit);
-    const sellRefund = Math.max(
-      2,
-      Math.round(def.cost * (spirit.tier === 1 ? 0.6 : spirit.tier === 2 ? 1.5 : 3.2))
-    );
+    const sellRefund = this.engine.getSellRefund(spirit);
 
     this.elInspectorCard.classList.remove('is-hidden');
     this.elInspectorCard.innerHTML = '';
@@ -1562,20 +1689,29 @@ export class HudController {
       this.elInspectorCard.appendChild(maxBadge);
     }
 
-    if (this.engine.canEditFormation()) {
+    const canUpgradeThis = this.engine.canUpgradeSlot(inspectRef);
+    const canSellThis = this.engine.canSellSlot(inspectRef);
+    const canManageThis =
+      inspectRef.kind === 'ring'
+        ? this.engine.canEditFormation()
+        : this.engine.canUseShopAndBench();
+
+    if (canManageThis) {
       const moveHint = document.createElement('div');
       moveHint.className = 'inspector-move-hint';
       moveHint.textContent =
         inspectRef.kind === 'ring'
-          ? '点阵环空位免费移动 · 点其他器灵互换位置'
-          : '点阵环空位直接落子 · 也可直接拖入阵环';
+          ? '点阵环空位免费移动 · 拖至商坊区松手即卖'
+          : this.engine.canEditFormation()
+            ? '点阵环空位直接落子 · 拖至商坊区松手即卖'
+            : '演阵中可整理器灵囊、升阶或拖至商坊出售';
       this.elInspectorCard.appendChild(moveHint);
 
       const actions = document.createElement('div');
       actions.className = 'inspector-actions';
 
       if (upgradeCost !== null) {
-        const canAfford = s.essence >= upgradeCost;
+        const canAfford = canUpgradeThis && s.essence >= upgradeCost;
         const diff = upgradeCost - s.essence;
         const upgBtn = document.createElement('button');
         upgBtn.type = 'button';
@@ -1597,14 +1733,21 @@ export class HudController {
       sellBtn.type = 'button';
       sellBtn.className = 'mini-btn is-danger inspector-sell-btn';
       sellBtn.textContent = `出售 (+${sellRefund}石)`;
-      sellBtn.disabled = this.engine.countAllSpirits() <= 1;
+      sellBtn.disabled = !canSellThis;
       sellBtn.dataset.tip = `撤回并出售此器灵，返还 ${sellRefund} 灵石`;
       sellBtn.addEventListener('click', () => {
-        this.engine.sellSpiritAt(inspectRef);
+        if (this.engine.sellSpiritAt(inspectRef)) {
+          this.showToast(`已分解出售 ${def.name} · 返还 +${sellRefund} 灵石`, 'sell');
+        }
         this.sync();
       });
       actions.appendChild(sellBtn);
       this.elInspectorCard.appendChild(actions);
+    } else if (s.phase === 'combat' && inspectRef.kind === 'ring') {
+      const lockHint = document.createElement('div');
+      lockHint.className = 'inspector-move-hint';
+      lockHint.textContent = '演阵中阵上器灵已锁定 · 商店买满三合一可原地升阶';
+      this.elInspectorCard.appendChild(lockHint);
     }
   }
 
@@ -1615,6 +1758,10 @@ export class HudController {
     const hasUnplacedInPrep =
       s.mode === 'play' && s.phase === 'prep' && s.bench.some((item) => item !== null);
     this.elDockBenchCard.classList.toggle('has-unplaced', hasUnplacedInPrep);
+    this.elBenchTip.textContent =
+      s.mode === 'play' && s.phase === 'combat'
+        ? '演阵中可整理/三合一/拖至商坊出售'
+        : '拖或点选布阵 · 拖至商坊即卖';
 
     const firstBenchIdx = s.bench.findIndex((item) => item !== null);
 
@@ -1633,7 +1780,7 @@ export class HudController {
 
       if (sp) {
         const def = SPIRIT_MAP[sp.defId];
-        slotEl.dataset.tip = `${def.name}${sp.tier >= 2 ? `（${TIER_NAMES[sp.tier]}）` : ''}：${def.description}`;
+        slotEl.dataset.tip = `${def.name}${sp.tier >= 2 ? `（${TIER_NAMES[sp.tier]}）` : ''}：${def.description}（拖至商坊区可立即出售）`;
         const img = document.createElement('img');
         img.src = getSpiritIconDataUrl(sp.defId, sp.tier);
         img.alt = def.name;
@@ -1670,21 +1817,73 @@ export class HudController {
     });
   }
 
+  private syncOverflowBench(): void {
+    const s = this.engine.state;
+    const list = s.overflowBench;
+    const show = s.mode === 'play' && list.length > 0;
+    this.elDockOverflowCard.classList.toggle('is-hidden', !show);
+    if (!show) return;
+
+    this.elOverflowCountPill.textContent = `${list.length} 枚暂存 · 可拖出/直卖`;
+    this.elOverflowSlots.innerHTML = '';
+
+    list.forEach((sp, index) => {
+      const def = SPIRIT_MAP[sp.defId];
+      const slotEl = document.createElement('div');
+      slotEl.className = 'bench-slot overflow-slot has-spirit';
+      slotEl.dataset.overflowIndex = String(index);
+
+      const isSelected =
+        s.selectedSlot?.kind === 'overflow' && s.selectedSlot.index === index;
+      if (isSelected) slotEl.classList.add('is-selected');
+
+      slotEl.dataset.tip = `暂存灵匣 · ${def.name}${sp.tier >= 2 ? `（${TIER_NAMES[sp.tier]}）` : ''}：${def.description}（可拖至阵环、空置器灵囊或商坊出售区，亦参与三合一）`;
+
+      const img = document.createElement('img');
+      img.src = getSpiritIconDataUrl(sp.defId, sp.tier);
+      img.alt = def.name;
+      img.draggable = false;
+
+      const name = document.createElement('span');
+      name.className = 'bench-slot-name';
+      name.textContent = def.name;
+
+      slotEl.append(img, name);
+
+      if (sp.tier >= 2) {
+        const pill = document.createElement('span');
+        pill.className = 'tier-pill';
+        pill.textContent = TIER_NUMERALS[sp.tier];
+        slotEl.appendChild(pill);
+      }
+
+      slotEl.addEventListener('pointerdown', (ev) => {
+        this.callbacks.onOverflowPointerDown(index, ev);
+      });
+      slotEl.addEventListener('click', () => {
+        this.callbacks.onOverflowClick(index);
+      });
+      slotEl.addEventListener('mouseenter', () => {
+        this.callbacks.onOverflowHover(index);
+      });
+      slotEl.addEventListener('mouseleave', () => {
+        this.callbacks.onOverflowHover(null);
+      });
+
+      this.elOverflowSlots.appendChild(slotEl);
+    });
+  }
+
   private getShopOfferComboHint(defId: SpiritInstance['defId'], tier: 1 | 2 | 3): string | null {
     const s = this.engine.state;
     const syn = s.synergy;
     const def = SPIRIT_MAP[defId];
     const weight = getSpiritSetWeight(tier);
 
-    // 1. Completing a 3-of-a-kind merge is always highest priority
-    let sameCount = 0;
-    for (const r of s.rings) {
-      for (const sp of r.slots) if (sp && sp.defId === defId && sp.tier === tier) sameCount += 1;
+    // 1. Completing a 3-of-a-kind merge is always highest priority (across board + bench + overflow!)
+    if (this.engine.canPurchaseTriggerMerge(defId, tier)) {
+      return this.engine.findEmptyBenchIndex() === -1 ? '✦ 满囊直合' : '✦ 直合升阶';
     }
-    for (const sp of s.bench) {
-      if (sp && sp.defId === defId && sp.tier === tier) sameCount += 1;
-    }
-    if (sameCount >= 2 && tier < 3) return '✦ 凑三合一升阶';
 
     // 2. Check if adding this spirit crosses a School set threshold (2 / 3 / 4 / 5)
     const schoolState = syn.schools[def.school];
@@ -1709,21 +1908,21 @@ export class HudController {
 
   private syncShopAndMerge(): void {
     const s = this.engine.state;
-    const canEdit = this.engine.canEditFormation();
+    const canShop = this.engine.canUseShopAndBench();
     const mergeCandidates = this.engine.findMergeCandidates();
     const rerollCost = this.engine.getRerollCost();
 
     this.elBtnMerge.textContent =
       mergeCandidates.length > 0 ? `三合一 (${mergeCandidates.length})` : '三合一';
-    this.elBtnMerge.disabled = !canEdit || mergeCandidates.length === 0;
+    this.elBtnMerge.disabled = !canShop || mergeCandidates.length === 0;
     this.elBtnMerge.classList.toggle('is-hidden', mergeCandidates.length === 0);
-    this.elBtnMerge.classList.toggle('is-ready', canEdit && mergeCandidates.length > 0);
+    this.elBtnMerge.classList.toggle('is-ready', canShop && mergeCandidates.length > 0);
 
     this.elBtnAutoMerge.textContent = s.autoMerge ? '自动三合一：开' : '自动三合一：关';
     this.elBtnAutoMerge.classList.toggle('is-on', s.autoMerge);
 
     this.elBtnReroll.textContent = `换一批 (-${rerollCost})`;
-    this.elBtnReroll.disabled = !canEdit || s.essence < rerollCost;
+    this.elBtnReroll.disabled = !canShop || s.essence < rerollCost;
 
     // Shop 3~6 dynamic capacity pill + adaptive 1-col (<=3) vs 2-col (4~6) layout
     const shopCap =
@@ -1741,7 +1940,7 @@ export class HudController {
     }
     if (this.elShopCapPill) {
       this.elShopCapPill.textContent = `${shopCap}/6格`;
-      this.elShopCapPill.dataset.tip = `当前招募商坊共有 ${shopCap} 个摊位（可在道韵修行与波次奇遇中扩充至最多 6 格）`;
+      this.elShopCapPill.dataset.tip = `当前招募商坊共有 ${shopCap} 个摊位（布阵期与演阵中皆可随时招募、刷新与三合一）`;
     }
 
     const isExpandedShop = s.shop.length >= 4;
@@ -1751,25 +1950,32 @@ export class HudController {
     const wishlist = loadWishlist();
     const followedPresets = loadFollowedPresets();
     const wishSet = new Set(wishlist);
+    const isBenchFull = this.engine.findEmptyBenchIndex() === -1;
 
     let highlightedShop = false;
     for (const offer of s.shop) {
       const def = SPIRIT_MAP[offer.defId];
       const isWished = !offer.purchased && wishSet.has(offer.defId);
+      const buyState = this.engine.getShopOfferBuyState(offer);
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `shop-card${offer.tier >= 2 && !offer.purchased ? ' is-tier2' : ''}${isWished ? ' is-wishlisted' : ''}${isExpandedShop ? ' is-compact' : ''}`;
-      const affordable = canEdit && !offer.purchased && s.essence >= offer.cost;
-      const shortage = !offer.purchased && s.essence < offer.cost ? offer.cost - s.essence : 0;
-      btn.disabled = !affordable;
-      if (affordable && s.mode === 'play' && s.tutorialStep === 2 && !highlightedShop) {
+      btn.className = `shop-card${offer.tier >= 2 && !offer.purchased ? ' is-tier2' : ''}${isWished ? ' is-wishlisted' : ''}${buyState.directMerge && !offer.purchased ? ' is-direct-merge' : ''}${isExpandedShop ? ' is-compact' : ''}`;
+      btn.disabled = !buyState.canBuy;
+      if (buyState.canBuy && s.mode === 'play' && s.tutorialStep === 2 && !highlightedShop) {
         btn.classList.add('tutorial-spotlight');
         highlightedShop = true;
       }
       const schoolDef = SCHOOL_SET_DEFS[def.school];
       const roleDef = ROLE_SET_DEFS[def.role];
       const nextUpgCost = Math.ceil(def.cost * (offer.tier === 1 ? 3.0 : 6.5));
-      btn.dataset.tip = `${isWished ? '★ 已关注目标 · ' : ''}${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${schoolDef.name}·${roleDef.name}）：${def.description} 招募花费 ${offer.cost} 灵石；套装计 ${getSpiritSetWeight(offer.tier)} 件（Ⅲ阶计 2 件）；凑 3 同名免费三合一返 +1 石，或花 ${nextUpgCost} 灵石直升。`;
+      const directMergeTip = buyState.directMerge
+        ? isBenchFull
+          ? '✦ 满囊直合：即使器灵囊已满也可直接买下并三合一升阶！ · '
+          : '✦ 直合升阶：已拥有 2 枚同名同阶，购入立刻三合一升阶返 +1 石！ · '
+        : buyState.fullBlocked
+          ? '器灵囊已满：请先出售/布阵腾出空位，或购买可直合升阶的器灵 · '
+          : '';
+      btn.dataset.tip = `${directMergeTip}${isWished ? '★ 已关注目标 · ' : ''}${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${schoolDef.name}·${roleDef.name}）：${def.description} 招募花费 ${offer.cost} 灵石；套装计 ${getSpiritSetWeight(offer.tier)} 件（Ⅲ阶计 2 件）；凑 3 同名免费三合一返 +1 石，或花 ${nextUpgCost} 灵石直升。`;
 
       const img = document.createElement('img');
       img.src = getSpiritIconDataUrl(offer.defId, offer.tier);
@@ -1813,20 +2019,26 @@ export class HudController {
       roleLine.className = 'shop-card-role';
       const comboHint = !offer.purchased ? this.getShopOfferComboHint(offer.defId, offer.tier) : null;
       if (offer.purchased) {
-        roleLine.textContent = '已收入器灵囊';
+        roleLine.textContent = '已收入阵囊';
       } else {
+        if (buyState.directMerge) {
+          const mergeBadge = document.createElement('em');
+          mergeBadge.className = 'shop-direct-merge-badge';
+          mergeBadge.textContent = '✦ 直合升阶';
+          roleLine.appendChild(mergeBadge);
+        }
         if (isWished) {
           const wishBadge = document.createElement('em');
           wishBadge.className = 'shop-wish-badge';
           wishBadge.textContent = isExpandedShop ? '★ 关注' : '★ 已关注';
           roleLine.appendChild(wishBadge);
         }
-        if (!isExpandedShop || !comboHint) {
+        if (!isExpandedShop || (!comboHint && !buyState.directMerge)) {
           const roleSpan = document.createElement('span');
           renderRichText(roleSpan, def.shortRole);
           roleLine.appendChild(roleSpan);
         }
-        if (comboHint) {
+        if (comboHint && !buyState.directMerge) {
           const comboEl = document.createElement('em');
           comboEl.className = 'shop-combo-tag';
           comboEl.textContent = comboHint;
@@ -1837,11 +2049,15 @@ export class HudController {
       info.append(topLine, roleLine);
 
       const priceCol = document.createElement('div');
-      priceCol.className = `shop-price-col${shortage > 0 ? ' is-short' : ''}`;
+      priceCol.className = `shop-price-col${buyState.shortage > 0 || buyState.fullBlocked ? ' is-short' : ''}${buyState.directMerge && buyState.canBuy ? ' is-merge-buy' : ''}`;
       if (offer.purchased) {
         priceCol.innerHTML = `<span class="shop-card-cost">—</span>`;
-      } else if (shortage > 0) {
-        priceCol.innerHTML = `<span class="shop-card-cost">◆${offer.cost}</span><span class="shop-short-tag">差${shortage}</span>`;
+      } else if (buyState.shortage > 0) {
+        priceCol.innerHTML = `<span class="shop-card-cost">◆${offer.cost}</span><span class="shop-short-tag">差${buyState.shortage}</span>`;
+      } else if (buyState.fullBlocked) {
+        priceCol.innerHTML = `<span class="shop-card-cost">◆${offer.cost}</span><span class="shop-short-tag">囊满</span>`;
+      } else if (buyState.directMerge) {
+        priceCol.innerHTML = `<span class="shop-card-cost">◆${offer.cost}</span><span class="shop-buy-label">直合</span>`;
       } else {
         priceCol.innerHTML = `<span class="shop-card-cost">◆${offer.cost}</span><span class="shop-buy-label">招募</span>`;
       }
@@ -1864,7 +2080,10 @@ export class HudController {
       btn.addEventListener('click', () => {
         this.hoveredShopDefId = null;
         this.updateCanvasPlacementGuide();
-        this.engine.buyShopOffer(offer.id);
+        const wasFullMerge = buyState.directMerge && this.engine.findEmptyBenchIndex() === -1;
+        if (this.engine.buyShopOffer(offer.id) && wasFullMerge) {
+          this.showToast(`✦ 满囊直合 · ${def.name} 三合一升阶 (+1 灵石)`, 'gold');
+        }
         this.sync();
       });
       this.elShopOffers.appendChild(btn);
@@ -2320,8 +2539,35 @@ export class HudController {
       renderRichText(cDesc, opt.description);
 
       card.append(cTitle, cSub, cDesc);
+
+      if (opt.kind === 'spirit') {
+        const benchFull = this.engine.findEmptyBenchIndex() === -1;
+        const outcome = this.engine.getDraftSpiritPlacementOutcome(opt.spiritId, opt.tier);
+        if (outcome === 'merge') {
+          const tag = document.createElement('div');
+          tag.className = 'draft-storage-tag is-merge';
+          tag.textContent = benchFull ? '✦ 满囊直合' : '✦ 凑三合一升阶';
+          card.appendChild(tag);
+        } else if (outcome === 'overflow') {
+          const tag = document.createElement('div');
+          tag.className = 'draft-storage-tag is-overflow';
+          tag.textContent = '📦 存入暂存灵匣';
+          card.appendChild(tag);
+        }
+      }
+
       card.addEventListener('click', () => {
+        const spiritOutcome =
+          opt.kind === 'spirit'
+            ? this.engine.getDraftSpiritPlacementOutcome(opt.spiritId, opt.tier)
+            : null;
+        const spiritName = opt.kind === 'spirit' ? SPIRIT_MAP[opt.spiritId].name : '';
         this.engine.pickDraftOption(opt.id);
+        if (spiritOutcome === 'overflow') {
+          this.showToast(`📦 器灵囊已满，${spiritName} 已安全存入「暂存灵匣」`, 'gold');
+        } else if (spiritOutcome === 'merge') {
+          this.showToast(`✦ 满囊直合 · ${spiritName} 立即三合一升阶 (+1 灵石)`, 'gold');
+        }
         this.sync();
       });
       grid.appendChild(card);

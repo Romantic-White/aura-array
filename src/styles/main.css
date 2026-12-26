@@ -1348,7 +1348,297 @@ body {
 }
 
 .dock-shop {
+  position: relative;
   border-top: 3px solid var(--gold);
+  transition: box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.dock-shop.is-sell-hovering {
+  box-shadow: 0 0 0 3px rgba(201, 74, 56, 0.28), 0 8px 24px rgba(201, 74, 56, 0.22);
+}
+
+/* TFT / 金铲铲 Style Drag-to-Sell Overlay over Shop Panel */
+.shop-sell-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  border-radius: inherit;
+  background: linear-gradient(155deg, rgba(254, 246, 236, 0.96) 0%, rgba(249, 232, 214, 0.97) 100%);
+  border: 2px dashed rgba(201, 74, 56, 0.72);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 14px;
+  text-align: center;
+  pointer-events: auto;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+
+.shop-sell-overlay.is-hovering {
+  border-style: solid;
+  border-color: var(--cinnabar);
+  background: linear-gradient(155deg, rgba(255, 240, 224, 0.99) 0%, rgba(252, 218, 198, 0.98) 100%);
+  box-shadow: inset 0 0 0 2px rgba(232, 168, 56, 0.55), 0 0 20px rgba(201, 74, 56, 0.3);
+  transform: scale(1.015);
+  animation: sell-zone-pulse 1.1s ease-in-out infinite;
+}
+
+.shop-sell-overlay.is-blocked {
+  border-color: rgba(39, 37, 35, 0.32);
+  background: rgba(243, 236, 224, 0.95);
+}
+
+.sell-zone-seal {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #cf503c 0%, #a53122 100%);
+  color: #fffaf0;
+  font-family: var(--font-serif);
+  font-size: 19px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  box-shadow: 0 4px 12px rgba(201, 74, 56, 0.34), inset 0 0 0 1.5px rgba(247, 222, 165, 0.72);
+  transition: transform 0.14s ease;
+}
+
+.shop-sell-overlay.is-hovering .sell-zone-seal {
+  transform: scale(1.12);
+}
+
+.shop-sell-overlay.is-blocked .sell-zone-seal {
+  background: rgba(39, 37, 35, 0.45);
+  box-shadow: none;
+}
+
+.sell-zone-seal.is-mini {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  font-size: 14px;
+}
+
+.sell-zone-title {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 700;
+  color: #9e2716;
+  letter-spacing: 0.04em;
+}
+
+.shop-sell-overlay.is-blocked .sell-zone-title {
+  color: var(--ink-soft);
+}
+
+.sell-zone-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: #7c510d;
+  background: rgba(255, 252, 245, 0.88);
+  border: 1px solid rgba(197, 144, 50, 0.42);
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+
+@keyframes sell-zone-pulse {
+  0%, 100% {
+    box-shadow: inset 0 0 0 2px rgba(232, 168, 56, 0.55), 0 0 14px rgba(201, 74, 56, 0.24);
+  }
+  50% {
+    box-shadow: inset 0 0 0 2px rgba(232, 168, 56, 0.82), 0 0 24px rgba(201, 74, 56, 0.42);
+  }
+}
+
+/* Mobile Floating Sell Drop Zone (active when dragging while Shop tab isn't open) */
+.mobile-sell-dropzone {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+  z-index: 44;
+  min-height: 52px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: linear-gradient(150deg, rgba(255, 246, 234, 0.98) 0%, rgba(249, 229, 208, 0.98) 100%);
+  border: 2px dashed rgba(201, 74, 56, 0.78);
+  box-shadow: 0 10px 28px rgba(39, 37, 35, 0.24);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.mobile-sell-dropzone.is-hovering {
+  border-style: solid;
+  border-color: var(--cinnabar);
+  background: linear-gradient(150deg, rgba(255, 236, 218, 0.99) 0%, rgba(252, 212, 190, 0.99) 100%);
+  transform: scale(1.02);
+  box-shadow: 0 0 0 3px rgba(232, 168, 56, 0.5), 0 10px 26px rgba(201, 74, 56, 0.35);
+}
+
+.mobile-sell-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mobile-sell-text strong {
+  font-family: var(--font-serif);
+  font-size: 14px;
+  color: #9e2716;
+}
+
+.mobile-sell-text em {
+  font-style: normal;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #7c510d;
+}
+
+/* Zero-Loss Overflow Tray (暂存灵匣) */
+.dock-overflow {
+  border-top: 3px solid var(--celadon);
+  background: linear-gradient(180deg, rgba(253, 250, 242, 0.96) 0%, rgba(241, 238, 226, 0.95) 100%);
+}
+
+.dock-title-overflow {
+  color: #1f6b5f;
+  font-size: 13.5px;
+}
+
+.overflow-count-pill {
+  color: #1f6b5f;
+  background: rgba(60, 148, 135, 0.14);
+  border-color: rgba(60, 148, 135, 0.38);
+}
+
+.overflow-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.overflow-slot {
+  height: 64px;
+  border-style: solid;
+  border-color: rgba(60, 148, 135, 0.65);
+  background: linear-gradient(180deg, #fbfffd 0%, #eaf4f0 100%);
+}
+
+.overflow-slot img {
+  width: 38px;
+  height: 38px;
+}
+
+/* Shop Full-Bench Direct Merge Badge & Highlight */
+.shop-card.is-direct-merge {
+  border-color: rgba(218, 152, 34, 0.88);
+  background: linear-gradient(180deg, #fffdf4 0%, #f9ebd0 100%);
+  box-shadow: 0 2px 10px rgba(218, 152, 34, 0.22);
+}
+
+.shop-direct-merge-badge {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #7c4706;
+  background: linear-gradient(135deg, #fdeab8 0%, #f5cf78 100%);
+  border: 1px solid rgba(197, 132, 24, 0.72);
+  padding: 0 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(197, 144, 50, 0.22);
+}
+
+.shop-price-col.is-merge-buy {
+  background: linear-gradient(180deg, #fff6d4 0%, #f2c96c 100%);
+  border-color: #c58418;
+}
+
+.shop-price-col.is-merge-buy .shop-buy-label {
+  color: #8c2d19;
+  font-weight: 800;
+}
+
+/* 3-Choice Draft Card Safe-Storage & Direct-Merge Pills */
+.draft-storage-tag {
+  margin-top: auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.draft-storage-tag.is-merge {
+  color: #7c4706;
+  background: linear-gradient(135deg, #fdeab8 0%, #f5cf78 100%);
+  border: 1px solid rgba(197, 132, 24, 0.75);
+}
+
+.draft-storage-tag.is-overflow {
+  color: #1f6b5f;
+  background: rgba(60, 148, 135, 0.14);
+  border: 1px solid rgba(60, 148, 135, 0.45);
+}
+
+/* Floating Xuan-Paper Toast Banner */
+.hud-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 38;
+  max-width: min(460px, calc(100% - 28px));
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-family: var(--font-serif);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-align: center;
+  pointer-events: none;
+  background: rgba(254, 250, 242, 0.97);
+  color: var(--ink);
+  border: 1.5px solid rgba(197, 144, 50, 0.65);
+  box-shadow: 0 8px 24px rgba(32, 24, 16, 0.22);
+  animation: toast-pop 0.18s ease-out;
+}
+
+.hud-toast.is-sell {
+  color: #9e2716;
+  border-color: rgba(201, 74, 56, 0.72);
+  background: linear-gradient(180deg, #fffaf2 0%, #fcece1 100%);
+}
+
+.hud-toast.is-gold {
+  color: #7c4a08;
+  border-color: rgba(218, 152, 34, 0.8);
+  background: linear-gradient(180deg, #fffdf4 0%, #faedd0 100%);
+}
+
+.hud-toast.is-warn {
+  color: #9e2716;
+  border-color: rgba(201, 74, 56, 0.6);
+}
+
+@keyframes toast-pop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 
 .dock-header {
@@ -5363,7 +5653,8 @@ body {
     margin-bottom: 5px;
   }
 
-  .bench-grid {
+  .bench-grid,
+  .overflow-grid {
     display: flex;
     flex-direction: row;
     flex-wrap: nowrap;
@@ -5372,6 +5663,14 @@ body {
     padding-bottom: 2px;
     touch-action: pan-x;
     -webkit-overflow-scrolling: touch;
+  }
+
+  .hud-toast {
+    position: fixed;
+    top: calc(var(--top-bar-h, 48px) + 8px);
+    bottom: auto;
+    font-size: 12px;
+    padding: 6px 12px;
   }
 
   .bench-slot {

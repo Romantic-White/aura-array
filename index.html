@@ -122,6 +122,12 @@
         <!-- Top-Center Next-Wave Enemy Preview Pill (visible during Prep Phase) -->
         <div class="wave-preview-bar is-hidden" id="wave-preview-bar" aria-live="polite"></div>
 
+        <!-- Floating Non-Blocking Xuan-Paper Toast -->
+        <div class="hud-toast is-hidden" id="hud-toast" aria-live="polite"></div>
+
+        <!-- Mobile Floating Drag-to-Sell Drop Zone (shown when dragging while shop drawer isn't visible) -->
+        <div class="mobile-sell-dropzone is-hidden" id="mobile-sell-dropzone" aria-live="polite"></div>
+
         <!-- Mobile 3-Tab Bottom Drawer Switcher (strictly hidden on desktop > 960px) -->
         <nav class="mobile-tab-bar is-hidden" id="mobile-tab-bar" aria-label="移动端底部页签">
           <button type="button" class="mobile-tab-btn is-active" id="btn-mtab-shop" data-mobile-tab-target="shop">
@@ -182,7 +188,15 @@
               <div class="bench-grid" id="bench-slots"></div>
             </section>
 
-            <section class="paper-card dock-shop">
+            <section class="paper-card dock-overflow is-hidden" id="dock-overflow-card">
+              <div class="dock-header">
+                <span class="dock-title dock-title-overflow">暂存灵匣</span>
+                <span class="dock-tip-pill overflow-count-pill" id="overflow-count-pill">1 枚待安置</span>
+              </div>
+              <div class="overflow-grid" id="overflow-slots"></div>
+            </section>
+
+            <section class="paper-card dock-shop" id="dock-shop-card">
               <div class="dock-header">
                 <span class="dock-title">招募器灵</span>
                 <div class="dock-actions-inline">
@@ -193,6 +207,7 @@
               </div>
               <div class="shop-row" id="shop-offers"></div>
               <div class="shop-wishlist-bar is-hidden" id="shop-wishlist-bar"></div>
+              <div class="shop-sell-overlay is-hidden" id="shop-sell-overlay" aria-live="polite"></div>
             </section>
           </div>
         </aside>

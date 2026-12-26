@@ -2670,7 +2670,9 @@ export class CanvasRenderer {
       candidate =
         ref.kind === 'bench'
           ? state.bench[ref.index]
-          : state.rings[ref.ring].slots[ref.slot];
+          : ref.kind === 'overflow'
+            ? (state.overflowBench[ref.index] ?? null)
+            : state.rings[ref.ring].slots[ref.slot];
       excludeFrom = ref;
     }
 
@@ -2696,7 +2698,9 @@ export class CanvasRenderer {
       const spirit =
         ref.kind === 'bench'
           ? state.bench[ref.index]
-          : state.rings[ref.ring].slots[ref.slot];
+          : ref.kind === 'overflow'
+            ? (state.overflowBench[ref.index] ?? null)
+            : state.rings[ref.ring].slots[ref.slot];
       if (spirit) return { spirit, from: ref };
     }
     return null;
@@ -2844,7 +2848,9 @@ export class CanvasRenderer {
       const sp =
         ref.kind === 'bench'
           ? state.bench[ref.index]
-          : state.rings[ref.ring].slots[ref.slot];
+          : ref.kind === 'overflow'
+            ? (state.overflowBench[ref.index] ?? null)
+            : state.rings[ref.ring].slots[ref.slot];
       if (sp) {
         return { defId: sp.defId, dragPos: null, from: ref };
       }
@@ -2858,6 +2864,12 @@ export class CanvasRenderer {
     }
     if (state.hoveredSlot?.kind === 'bench') {
       const sp = state.bench[state.hoveredSlot.index];
+      if (sp) {
+        return { defId: sp.defId, dragPos: null, from: state.hoveredSlot };
+      }
+    }
+    if (state.hoveredSlot?.kind === 'overflow') {
+      const sp = state.overflowBench[state.hoveredSlot.index];
       if (sp) {
         return { defId: sp.defId, dragPos: null, from: state.hoveredSlot };
       }
