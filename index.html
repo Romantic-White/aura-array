@@ -3,11 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='10' fill='%23c94a38'/%3E%3Crect x='9' y='9' width='46' height='46' rx='6' fill='none' stroke='%23f5efe4' stroke-width='2.5' stroke-opacity='0.7'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-size='34' font-family='serif' font-weight='700' fill='%23f5efe4'%3E%E9%98%B5%3C/text%3E%3C/svg%3E"
-    />
+    <meta name="theme-color" content="#F5EFE4" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="器灵布阵" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <meta name="author" content="Romantic-White" />
     <title>器灵布阵 · Aura Array</title>
   </head>
@@ -52,6 +55,7 @@
             <button type="button" class="tempo-btn" id="btn-speed" data-tip="切换演阵倍速 (快捷键 1/2)">1×</button>
             <button type="button" class="tempo-btn" id="btn-pause" data-tip="暂停或继续 (快捷键 P)">暂停</button>
             <button type="button" class="tempo-btn tempo-btn-audio" id="btn-mute" data-tip="一键开关游戏音效 (快捷键 M)">🔊</button>
+            <button type="button" class="tempo-btn tempo-btn-fullscreen" id="btn-fullscreen" aria-label="全屏" data-tip="切换全屏显示">全屏</button>
           </div>
 
           <button type="button" class="top-action-btn btn-codex-featured" id="btn-codex" data-tip="打开器灵与阵图百科弹窗（演阵中自动暂停）">
@@ -74,6 +78,10 @@
               <button type="button" class="top-more-item top-more-mobile-codex" id="btn-mob-codex" role="menuitem" data-tip="打开器灵与阵图百科弹窗（演阵中自动暂停）">
                 <span class="more-item-icon is-codex" aria-hidden="true">典</span>
                 <span>器灵图鉴</span>
+              </button>
+              <button type="button" class="top-more-item" id="btn-mob-fullscreen" role="menuitem" data-tip="一键切换全屏沉浸模式">
+                <span class="more-item-icon" aria-hidden="true">屏</span>
+                <span id="btn-mob-fullscreen-label">全屏</span>
               </button>
               <button type="button" class="top-more-item" id="btn-top-leaderboard" role="menuitem" data-tip="查看本地 Top 50 仙阵荣耀榜与历史阵型复盘">
                 <span class="more-item-icon" aria-hidden="true">榜</span>

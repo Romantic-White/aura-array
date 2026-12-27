@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="paperBg" cx="50%" cy="50%" r="65%">
+      <stop offset="0%" stop-color="#FAF5EB"/>
+      <stop offset="100%" stop-color="#E6D9C2"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#paperBg)"/>
+  <rect x="42" y="42" width="428" height="428" rx="44" fill="none" stroke="#C59032" stroke-width="6" stroke-opacity="0.45"/>
+  <circle cx="256" cy="256" r="174" fill="none" stroke="#C59032" stroke-width="12"/>
+  <circle cx="256" cy="256" r="120" fill="none" stroke="#3C9487" stroke-width="14"/>
+  <polygon points="256,136 360,316 152,316" fill="none" stroke="#C59032" stroke-width="6" stroke-opacity="0.65"/>
+  <circle cx="256" cy="256" r="69" fill="none" stroke="#C94A38" stroke-width="9" stroke-opacity="0.88"/>
+  <!-- 4 Cardinal Jade Nodes -->
+  <g fill="#3C9487" stroke="#FAF5EB" stroke-width="5">
+    <circle cx="256" cy="82" r="15"/><circle cx="430" cy="256" r="15"/>
+    <circle cx="256" cy="430" r="15"/><circle cx="82" cy="256" r="15"/>
+  </g>
+  <!-- 3 Triangle Spirit Orbs -->
+  <g stroke="#FAF5EB" stroke-width="5">
+    <circle cx="256" cy="136" r="18" fill="#C59032"/>
+    <circle cx="360" cy="316" r="18" fill="#C59032"/>
+    <circle cx="152" cy="316" r="18" fill="#C59032"/>
+  </g>
+  <g fill="#C94A38">
+    <circle cx="256" cy="136" r="9"/><circle cx="360" cy="316" r="9"/><circle cx="152" cy="316" r="9"/>
+  </g>
+  <!-- Central Cinnabar Medallion -->
+  <circle cx="256" cy="256" r="49" fill="#C94A38"/>
+  <circle cx="256" cy="256" r="40" fill="none" stroke="#F5EFE4" stroke-width="4" stroke-opacity="0.78"/>
+  <polygon points="256,226 286,256 256,286 226,256" fill="#F5EFE4"/>
+  <polygon points="256,240 272,256 256,272 240,256" fill="#3C9487"/>
+</svg>

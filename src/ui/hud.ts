@@ -50,6 +50,13 @@ import type {
   SpiritInstance,
 } from '../types/game.ts';
 import { CodexModalController, type CodexTabId } from './codexModal.ts';
+import {
+  getFullscreenIconSvg,
+  isFullscreenActive,
+  isFullscreenSupported,
+  onFullscreenChange,
+  toggleFullscreen,
+} from './fullscreen.ts';
 import { LeaderboardModalController } from './leaderboardModal.ts';
 import { renderRichText } from './richText.ts';
 import { setStructuredTooltip, type TooltipCardData, type TooltipRow } from './tooltip.ts';
@@ -187,9 +194,12 @@ export class HudController {
   private readonly elBtnSpeed = document.getElementById('btn-speed') as HTMLButtonElement;
   private readonly elBtnPause = document.getElementById('btn-pause') as HTMLButtonElement;
   private readonly elBtnMute = document.getElementById('btn-mute') as HTMLButtonElement;
+  private readonly elBtnFullscreen = document.getElementById('btn-fullscreen') as HTMLButtonElement | null;
   private readonly elBtnMobSpeed = document.getElementById('btn-mob-speed') as HTMLButtonElement;
   private readonly elBtnMobPause = document.getElementById('btn-mob-pause') as HTMLButtonElement;
   private readonly elBtnMobMute = document.getElementById('btn-mob-mute') as HTMLButtonElement;
+  private readonly elBtnMobFullscreen = document.getElementById('btn-mob-fullscreen') as HTMLButtonElement | null;
+  private readonly elBtnMobFullscreenLabel = document.getElementById('btn-mob-fullscreen-label');
   private readonly elTopMoreWrap = document.getElementById('top-more-wrap')!;
   private readonly elBtnTopMore = document.getElementById('btn-top-more') as HTMLButtonElement;
   private readonly elTopMoreMenu = document.getElementById('top-more-menu')!;
@@ -444,6 +454,11 @@ export class HudController {
       this.engine.audio.toggleMute();
       this.syncTopControls();
     });
+    this.elBtnFullscreen?.addEventListener('click', () => {
+      this.setMoreMenuOpen(false);
+      this.engine.audio.playClick();
+      void toggleFullscreen();
+    });
     this.elBtnMobSpeed.addEventListener('click', () => {
       this.engine.toggleSpeed();
       this.sync();
@@ -456,6 +471,13 @@ export class HudController {
       this.engine.audio.toggleMute();
       this.syncTopControls();
     });
+    this.elBtnMobFullscreen?.addEventListener('click', () => {
+      this.setMoreMenuOpen(false);
+      this.engine.audio.playClick();
+      void toggleFullscreen();
+    });
+    onFullscreenChange(() => this.syncFullscreenControls());
+    this.syncFullscreenControls();
 
     // Mobile 3-tab bottom drawer switcher
     this.elMobileTabBar.querySelectorAll<HTMLButtonElement>('[data-mobile-tab-target]').forEach((btn) => {
@@ -772,6 +794,20 @@ export class HudController {
       <span class="title-seal">阵</span>
       <span class="title-ver-pill">v${APP_VERSION}</span>
     `;
+    if (isFullscreenSupported()) {
+      const fsActive = isFullscreenActive();
+      const titleFsBtn = document.createElement('button');
+      titleFsBtn.type = 'button';
+      titleFsBtn.id = 'btn-title-fullscreen';
+      titleFsBtn.className = `title-fs-btn${fsActive ? ' is-on' : ''}`;
+      titleFsBtn.setAttribute('aria-label', fsActive ? '退出全屏' : '全屏');
+      titleFsBtn.innerHTML = `${getFullscreenIconSvg(fsActive)}<span>${fsActive ? '退出全屏' : '全屏'}</span>`;
+      titleFsBtn.addEventListener('click', () => {
+        this.engine.audio.playClick();
+        void toggleFullscreen();
+      });
+      sealWrap.appendChild(titleFsBtn);
+    }
 
     const h1 = document.createElement('h1');
     h1.className = 'title-main';
@@ -1090,6 +1126,42 @@ export class HudController {
     this.elBtnMobMute.textContent = muted ? '🔇' : '🔊';
     this.elBtnMobMute.classList.toggle('is-muted', muted);
     this.elBtnMobMute.classList.toggle('is-on', !muted);
+
+    this.syncFullscreenControls();
+  }
+
+  private syncFullscreenControls(): void {
+    const supported = isFullscreenSupported();
+    const active = supported && isFullscreenActive();
+    const label = active ? '退出全屏' : '全屏';
+
+    if (this.elBtnFullscreen) {
+      this.elBtnFullscreen.classList.toggle('is-hidden', !supported);
+      if (supported) {
+        this.elBtnFullscreen.innerHTML = `${getFullscreenIconSvg(active)}<span>${label}</span>`;
+        this.elBtnFullscreen.classList.toggle('is-on', active);
+        this.elBtnFullscreen.setAttribute('aria-label', label);
+        this.elBtnFullscreen.dataset.tip = active ? '退出全屏显示' : '一键切换全屏沉浸模式';
+      }
+    }
+
+    if (this.elBtnMobFullscreen) {
+      this.elBtnMobFullscreen.classList.toggle('is-hidden', !supported);
+      this.elBtnMobFullscreen.classList.toggle('is-on', active);
+      if (this.elBtnMobFullscreenLabel) {
+        this.elBtnMobFullscreenLabel.textContent = label;
+      }
+    }
+
+    const titleFsBtn = document.getElementById('btn-title-fullscreen') as HTMLButtonElement | null;
+    if (titleFsBtn) {
+      titleFsBtn.classList.toggle('is-hidden', !supported);
+      if (supported) {
+        titleFsBtn.innerHTML = `${getFullscreenIconSvg(active)}<span>${label}</span>`;
+        titleFsBtn.classList.toggle('is-on', active);
+        titleFsBtn.setAttribute('aria-label', label);
+      }
+    }
   }
 
   private syncWavePreview(): void {
