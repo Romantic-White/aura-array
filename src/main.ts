@@ -375,10 +375,14 @@ function bootstrap(): void {
     }
   });
 
-  // Resize observer for crisp HiDPI updates
+  // Resize observer for crisp HiDPI updates (including mobile portrait <-> landscape switches)
   const resizeObserver = new ResizeObserver(() => renderer.resize());
   resizeObserver.observe(canvas);
   window.addEventListener('resize', () => renderer.resize());
+  window.addEventListener('orientationchange', () => {
+    window.requestAnimationFrame(() => renderer.resize());
+    window.setTimeout(() => renderer.resize(), 180);
+  });
 
   // Main animation loop
   let prevTs = performance.now();

@@ -628,7 +628,11 @@ export class CanvasRenderer {
   }
 
   private recomputeProjection(): void {
-    if (this.layoutMode === 'play' && this.cssWidth >= 961) {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : this.cssWidth;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : this.cssHeight;
+    const isMobileLandscape = vh <= 560 && vw > vh;
+
+    if (this.layoutMode === 'play' && !isMobileLandscape && this.cssWidth >= 961) {
       const leftReserve = this.cssWidth >= 1160 ? 238 : 210;
       const rightReserve = this.cssWidth >= 1160 ? 342 : 286;
       const availW = Math.max(320, this.cssWidth - leftReserve - rightReserve);
@@ -637,12 +641,18 @@ export class CanvasRenderer {
       this.centerY = availH * 0.5;
       const minSide = Math.min(availW, availH);
       this.worldScale = (minSide * 0.452) / WORLD_RADIUS;
+    } else if (this.layoutMode === 'play' && isMobileLandscape) {
+      // Mobile landscape left-column split: full-size concentric disc centered cleanly below floating HUD pill
+      this.centerX = this.cssWidth * 0.5;
+      this.centerY = this.cssHeight * 0.545;
+      const minSide = Math.min(this.cssWidth, this.cssHeight);
+      this.worldScale = (minSide * 0.435) / WORLD_RADIUS;
     } else if (this.layoutMode === 'play') {
       // Mobile portrait / compact tablet: maximize short edge so all 3 rings & 18 slots are large and easy to tap
       this.centerX = this.cssWidth * 0.5;
       this.centerY = this.cssHeight * 0.525;
       const minSide = Math.min(this.cssWidth, this.cssHeight);
-      const fillRatio = this.cssWidth < 640 ? 0.495 : 0.48;
+      const fillRatio = this.cssWidth < 640 ? 0.488 : 0.48;
       this.worldScale = (minSide * fillRatio) / WORLD_RADIUS;
     } else if (this.layoutMode === 'gallery') {
       // Center and enlarge formation cleanly inside the Codex live-preview frame (~84% height fill)
@@ -894,21 +904,21 @@ export class CanvasRenderer {
       ctx.restore();
     }
 
-    // Main double astrolabe border rings
-    ctx.strokeStyle = baguaActive ? 'rgba(45, 122, 112, 0.45)' : 'rgba(39, 37, 35, 0.2)';
-    ctx.lineWidth = 1.5;
+    // Main double astrolabe border rings (deepened contrast for bright mobile outdoor readability)
+    ctx.strokeStyle = baguaActive ? 'rgba(45, 122, 112, 0.56)' : 'rgba(39, 37, 35, 0.34)';
+    ctx.lineWidth = 1.7;
     ctx.beginPath();
     ctx.arc(0, 0, outerR, 0, TAU);
     ctx.stroke();
 
-    ctx.strokeStyle = baguaActive ? 'rgba(197, 144, 50, 0.4)' : 'rgba(39, 37, 35, 0.09)';
-    ctx.lineWidth = 1.0;
+    ctx.strokeStyle = baguaActive ? 'rgba(197, 144, 50, 0.48)' : 'rgba(39, 37, 35, 0.16)';
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.arc(0, 0, outerR - 14, 0, TAU);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(39, 37, 35, 0.07)';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(39, 37, 35, 0.12)';
+    ctx.lineWidth = 1.05;
     ctx.beginPath();
     ctx.arc(0, 0, outerR + 11, 0, TAU);
     ctx.stroke();
@@ -921,10 +931,10 @@ export class CanvasRenderer {
       const len = major ? 13 : mid ? 7.5 : 3.5;
       ctx.strokeStyle = major
         ? baguaActive
-          ? 'rgba(197, 144, 50, 0.58)'
-          : 'rgba(39, 37, 35, 0.34)'
-        : 'rgba(39, 37, 35, 0.12)';
-      ctx.lineWidth = major ? 1.4 : 0.8;
+          ? 'rgba(197, 144, 50, 0.68)'
+          : 'rgba(39, 37, 35, 0.48)'
+        : 'rgba(39, 37, 35, 0.21)';
+      ctx.lineWidth = major ? 1.55 : 0.9;
       ctx.beginPath();
       ctx.moveTo(Math.cos(rad) * (outerR - len), Math.sin(rad) * (outerR - len));
       ctx.lineTo(Math.cos(rad) * outerR, Math.sin(rad) * outerR);
@@ -1004,16 +1014,16 @@ export class CanvasRenderer {
       const ring = state.rings[i as RingIndex];
       const r = getRingRadius(ring.index);
 
-      // Main crisp ink orbital circle
-      ctx.strokeStyle = 'rgba(39, 37, 35, 0.28)';
-      ctx.lineWidth = 1.6;
+      // Main crisp ink orbital circle (boosted contrast ~+18% for effortless readability on mobile)
+      ctx.strokeStyle = 'rgba(39, 37, 35, 0.46)';
+      ctx.lineWidth = 1.9;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, TAU);
       ctx.stroke();
 
       // Secondary delicate inner dashed orbit track
-      ctx.strokeStyle = 'rgba(39, 37, 35, 0.11)';
-      ctx.lineWidth = 0.9;
+      ctx.strokeStyle = 'rgba(39, 37, 35, 0.22)';
+      ctx.lineWidth = 1.05;
       ctx.setLineDash([4, 7]);
       ctx.beginPath();
       ctx.arc(0, 0, r - 6.5, 0, TAU);
@@ -1026,11 +1036,11 @@ export class CanvasRenderer {
       const chevronScale = 1 + flipFlash * 0.48;
       ctx.strokeStyle =
         flipFlash > 0.08
-          ? `rgba(218, 134, 38, ${(0.55 + flipFlash * 0.45).toFixed(3)})`
+          ? `rgba(218, 134, 38, ${(0.62 + flipFlash * 0.38).toFixed(3)})`
           : ring.dir === 1
-            ? 'rgba(60, 148, 135, 0.48)'
-            : 'rgba(197, 144, 50, 0.54)';
-      ctx.lineWidth = 1.5 + flipFlash * 1.4;
+            ? 'rgba(46, 132, 120, 0.66)'
+            : 'rgba(182, 128, 36, 0.72)';
+      ctx.lineWidth = 1.75 + flipFlash * 1.4;
       for (let c = 0; c < chevronCount; c++) {
         const a = ring.angle + (c / chevronCount) * TAU + Math.PI / ring.slots.length;
         const cx = Math.cos(a) * r;
@@ -3202,16 +3212,16 @@ export class CanvasRenderer {
         }
 
         if (!sp || isDragSource) {
-          // Empty slot socket (enlarges clearly when placing/moving!)
-          const socketR = isEditing && hasSelection ? 16 : 13;
+          // Empty slot socket (enlarges clearly when placing/moving, crisp high-contrast rim!)
+          const socketR = isEditing && hasSelection ? 16 : 13.5;
           ctx.fillStyle =
             isTutorialTarget
-              ? 'rgba(197, 144, 50, 0.24)'
+              ? 'rgba(197, 144, 50, 0.26)'
               : isHovered && isEditing
-                ? 'rgba(60, 148, 135, 0.22)'
+                ? 'rgba(60, 148, 135, 0.24)'
                 : isEditing && hasSelection
-                  ? 'rgba(255, 253, 248, 0.92)'
-                  : PALETTE.paperLight;
+                  ? 'rgba(255, 253, 248, 0.96)'
+                  : '#faf4e8';
           ctx.strokeStyle =
             isTutorialTarget
               ? PALETTE.gold
@@ -3220,9 +3230,9 @@ export class CanvasRenderer {
                 : isHovered && isEditing
                   ? PALETTE.celadon
                   : isEditing && hasSelection
-                    ? 'rgba(60, 148, 135, 0.65)'
-                    : 'rgba(39, 37, 35, 0.3)';
-          ctx.lineWidth = isTutorialTarget || hint || (isEditing && hasSelection) ? 1.9 : 1.3;
+                    ? 'rgba(46, 132, 120, 0.78)'
+                    : 'rgba(39, 37, 35, 0.5)';
+          ctx.lineWidth = isTutorialTarget || hint || (isEditing && hasSelection) ? 2.1 : 1.65;
           ctx.beginPath();
           ctx.arc(0, 0, socketR, 0, TAU);
           ctx.fill();
@@ -3231,7 +3241,7 @@ export class CanvasRenderer {
           if (isEditing && hasSelection && !isTutorialTarget) {
             // Crisp '+' drop indicator
             ctx.strokeStyle = hint ? hint.color : PALETTE.celadon;
-            ctx.lineWidth = 1.8;
+            ctx.lineWidth = 1.9;
             ctx.beginPath();
             ctx.moveTo(-5, 0);
             ctx.lineTo(5, 0);
@@ -3239,9 +3249,9 @@ export class CanvasRenderer {
             ctx.lineTo(0, 5);
             ctx.stroke();
           } else {
-            ctx.fillStyle = hint || isTutorialTarget ? PALETTE.gold : 'rgba(39, 37, 35, 0.26)';
+            ctx.fillStyle = hint || isTutorialTarget ? PALETTE.gold : 'rgba(39, 37, 35, 0.44)';
             ctx.beginPath();
-            ctx.arc(0, 0, isTutorialTarget ? 3.5 : 2.6, 0, TAU);
+            ctx.arc(0, 0, isTutorialTarget ? 3.6 : 2.9, 0, TAU);
             ctx.fill();
           }
 

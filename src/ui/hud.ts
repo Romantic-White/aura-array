@@ -85,6 +85,31 @@ function getPolarityBadge(label?: string): { text: string; tone: 'yang' | 'yin' 
 }
 import { SaveModalController } from './saveModal.ts';
 
+function getEnemyMiniGlyphSvg(kind: EnemyKind, color: string): string {
+  switch (kind) {
+    case 'wisp':
+      return `<svg class="wave-glyph-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8C10 12 5 12 3 8C5 4 10 4 13 8Z" fill="${color}"/><circle cx="9.2" cy="8" r="1.7" fill="#fbf7ef"/></svg>`;
+    case 'spear':
+      return `<svg class="wave-glyph-svg" viewBox="0 0 16 16" aria-hidden="true"><polygon points="14.5,8 5,12.5 7,8 5,3.5" fill="#272523"/><polygon points="5.5,8 1.5,11.8 3.6,8 1.5,4.2" fill="${color}"/></svg>`;
+    case 'ward':
+      return `<svg class="wave-glyph-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2" fill="#272523" stroke="${color}" stroke-width="1.6"/><rect x="5.5" y="5.5" width="5" height="5" rx="0.8" fill="none" stroke="#f5efe4" stroke-width="1.2"/></svg>`;
+    case 'splitter':
+      return `<svg class="wave-glyph-svg" viewBox="0 0 16 16" aria-hidden="true"><polygon points="8,1.5 14.5,8 8,14.5 1.5,8" fill="${color}" opacity="0.24" stroke="${color}" stroke-width="1.5"/><circle cx="6" cy="8" r="1.8" fill="${color}"/><circle cx="10.2" cy="8" r="1.8" fill="${color}"/></svg>`;
+    case 'healer':
+      return `<svg class="wave-glyph-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" fill="${color}" opacity="0.2" stroke="${color}" stroke-width="1.5"/><path d="M8 4.4V11.6M4.4 8H11.6" stroke="${color}" stroke-width="2" stroke-linecap="round"/></svg>`;
+    case 'shielder':
+      return `<svg class="wave-glyph-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8L13.5 4.2V8.2C13.5 11.4 11 13.5 8 14.5C5 13.5 2.5 11.4 2.5 8.2V4.2L8 1.8Z" fill="#272523" stroke="${color}" stroke-width="1.7"/><circle cx="8" cy="7.8" r="2" fill="${color}"/></svg>`;
+    case 'blinker':
+      return `<svg class="wave-glyph-svg" viewBox="0 0 16 16" aria-hidden="true"><polygon points="12.5,2 10,8.5 13.5,8.5 4.5,14.5 6.8,8 3.2,8" fill="${color}"/></svg>`;
+    case 'bomber':
+      return `<svg class="wave-glyph-svg" viewBox="0 0 16 16" aria-hidden="true"><polygon points="8,1.2 9.8,5.4 14.5,5.5 10.8,8.5 12.2,13.2 8,10.5 3.8,13.2 5.2,8.5 1.5,5.5 6.2,5.4" fill="${color}"/><circle cx="8" cy="8" r="2" fill="#fff7e6"/></svg>`;
+    case 'treasure':
+      return `<svg class="wave-glyph-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="4" width="12" height="9" rx="2" fill="${color}" stroke="#7a4c0b" stroke-width="1.2"/><path d="M2 7.5H14" stroke="#fff9e6" stroke-width="1.4"/><rect x="6.6" y="6.2" width="2.8" height="3.2" rx="0.8" fill="#fff9e6"/></svg>`;
+    case 'boss':
+      return `<svg class="wave-glyph-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="1.8" width="12.4" height="12.4" rx="2.4" fill="${color}"/><rect x="3.8" y="3.8" width="8.4" height="8.4" rx="1" fill="none" stroke="#fbf7ef" stroke-width="1.2"/><text x="8" y="10.8" text-anchor="middle" font-size="7.5" font-weight="700" fill="#fbf7ef" font-family="serif">印</text></svg>`;
+  }
+}
+
 export interface HudCallbacks {
   onBenchPointerDown: (benchIndex: number, ev: PointerEvent) => void;
   onBenchClick: (benchIndex: number) => void;
@@ -171,6 +196,7 @@ export class HudController {
   private readonly elBtnTopSave = document.getElementById('btn-top-save') as HTMLButtonElement;
   private readonly elBtnExport = document.getElementById('btn-export') as HTMLButtonElement;
   private readonly elBtnCodex = document.getElementById('btn-codex') as HTMLButtonElement;
+  private readonly elBtnMobCodex = document.getElementById('btn-mob-codex') as HTMLButtonElement | null;
   private readonly elBtnTutorial = document.getElementById('btn-tutorial') as HTMLButtonElement;
   private readonly elBtnHelp = document.getElementById('btn-help') as HTMLButtonElement;
   private readonly elBtnRestart = document.getElementById('btn-restart') as HTMLButtonElement;
@@ -449,6 +475,11 @@ export class HudController {
       this.engine.audio.playClick();
       this.openCodex('formations');
     });
+    this.elBtnMobCodex?.addEventListener('click', () => {
+      this.setMoreMenuOpen(false);
+      this.engine.audio.playClick();
+      this.openCodex('formations');
+    });
     this.elBtnTutorial.addEventListener('click', () => {
       this.setMoreMenuOpen(false);
       this.engine.audio.playClick();
@@ -709,6 +740,7 @@ export class HudController {
     const isTitle = s.mode === 'title';
 
     this.elTitleHub.classList.toggle('is-hidden', !isTitle);
+    this.elStageWrap.classList.toggle('is-title-mode', isTitle);
     this.elTopBar.classList.toggle('is-hidden', isTitle);
     this.elSideLeft.classList.toggle('is-hidden', isTitle);
     this.elSideRight.classList.toggle('is-hidden', isTitle);
@@ -1079,7 +1111,7 @@ export class HudController {
 
     const lead = document.createElement('span');
     lead.className = `wave-preview-lead${waveDef.isBossWave ? ' is-boss' : ''}`;
-    lead.textContent = waveDef.isBossWave ? `第 ${s.wave} 波首领战` : `下波来袭 · 第 ${s.wave} 波`;
+    lead.textContent = waveDef.isBossWave ? `第 ${s.wave} 波·首领` : `下波 · 第 ${s.wave} 波`;
     lead.dataset.tip = `${waveDef.title}：${waveDef.subtitle}`;
     this.elWavePreviewBar.appendChild(lead);
 
@@ -1100,22 +1132,17 @@ export class HudController {
       const cnt = counts.get(kind);
       if (!cnt) continue;
       const def = ENEMY_DEFS[kind];
+      const bossDef = kind === 'boss' && bossArchetype ? BOSS_ARCHETYPE_DEFS[bossArchetype] : null;
+      const accent = bossDef ? bossDef.accentColor : def.accentColor;
+
       const chip = document.createElement('span');
       chip.className = `wave-preview-chip${kind === 'boss' ? ' is-boss' : kind === 'treasure' ? ' is-treasure' : ''}`;
-
-      const dot = document.createElement('i');
-      dot.className = 'wave-preview-dot';
-      const bossDef = kind === 'boss' && bossArchetype ? BOSS_ARCHETYPE_DEFS[bossArchetype] : null;
-      dot.style.background = bossDef ? bossDef.accentColor : def.accentColor;
-
-      const label = document.createElement('span');
-      label.textContent = bossDef ? `${bossDef.name} ×${cnt}` : `${def.name} ×${cnt}`;
+      chip.innerHTML = `${getEnemyMiniGlyphSvg(kind, accent)}<strong class="wave-chip-count">×${cnt}</strong>`;
 
       chip.dataset.tip = bossDef
         ? `${bossDef.name}（${bossDef.tag}）：${bossDef.summary} 克制：${bossDef.counterTip}`
         : `${def.name}（${def.tag} · 赏 +${def.reward} 石）：${def.summary} 克制：${def.counterTip}`;
 
-      chip.append(dot, label);
       this.elWavePreviewBar.appendChild(chip);
     }
   }

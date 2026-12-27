@@ -37,6 +37,8 @@ body {
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .is-hidden {
@@ -48,6 +50,7 @@ body {
   flex-direction: column;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   background: var(--paper-light);
 }
 
@@ -196,6 +199,7 @@ body {
   font-weight: 700;
   color: var(--ink);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .stat-icon {
@@ -4238,15 +4242,30 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(255, 253, 248, 0.92);
-  border: 1px solid rgba(39, 37, 35, 0.14);
-  font-size: 11.5px;
+  background: rgba(255, 253, 248, 0.94);
+  border: 1px solid rgba(39, 37, 35, 0.16);
+  font-size: 12px;
   font-weight: 700;
   color: var(--ink);
   white-space: nowrap;
   cursor: help;
+}
+
+.wave-glyph-svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.wave-chip-count {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .wave-preview-chip.is-boss {
@@ -4266,6 +4285,19 @@ body {
   height: 7px;
   border-radius: 50%;
   flex-shrink: 0;
+}
+
+/* Consistent tabular-nums across all dynamic counters */
+.boss-hp-val,
+.shop-card-cost,
+.shop-short-tag,
+.cta-sub,
+.mini-btn,
+.ring-dir-btn,
+.mobile-tab-badge,
+.stat-sub,
+.summary-box strong {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Wave Honors Strip in Draft Modal */
@@ -5283,11 +5315,18 @@ body {
   animation: wish-glow 1.8s ease-in-out infinite;
 }
 
-/* Desktop default: hide mobile-only tab bar and mobile-only menu tempo row */
+/* Desktop default: hide mobile-only tab bar and mobile-only menu items */
 .mobile-tab-bar,
 .top-more-mobile-tempo,
-.top-more-mobile-only {
+.top-more-mobile-only,
+.top-more-mobile-codex {
   display: none;
+}
+
+.more-item-icon.is-codex {
+  background: linear-gradient(135deg, #3c9487, #277368);
+  color: #fffdf8;
+  border-color: transparent;
 }
 
 .bench-slot.has-spirit {
@@ -5322,24 +5361,24 @@ body {
     width: 100%;
     height: 100vh;
     height: 100dvh;
-    padding-top: env(safe-area-inset-top, 0px);
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
     overflow: hidden;
   }
 
   /* Compact Single-Row Top Bar (<= 48px) */
   .top-bar {
-    flex: 0 0 46px;
-    height: 46px;
-    min-height: 46px;
+    flex: 0 0 48px;
+    height: 48px;
+    min-height: 48px;
     padding: 0 6px;
-    gap: 4px;
+    gap: 5px;
     flex-wrap: nowrap;
   }
 
   .top-left,
   .top-center,
   .top-right {
-    gap: 4px;
+    gap: 5px;
   }
 
   .brand-seal {
@@ -5353,14 +5392,14 @@ body {
   }
 
   .stat-pill {
-    padding: 3px 6px;
-    gap: 4px;
-    border-radius: 8px;
-    font-size: 12px;
+    padding: 4px 7px;
+    gap: 5px;
+    border-radius: 9px;
+    font-size: 12.5px;
   }
 
   .stat-wave strong {
-    font-size: 12.5px;
+    font-size: 13.5px;
   }
 
   .stat-sub {
@@ -5368,9 +5407,9 @@ body {
   }
 
   .stat-icon {
-    width: 19px;
-    height: 19px;
-    font-size: 11px;
+    width: 20px;
+    height: 20px;
+    font-size: 11.5px;
     border-radius: 5px;
   }
 
@@ -5379,16 +5418,16 @@ body {
   }
 
   .stat-hp {
-    padding: 3px 7px 3px 5px;
+    padding: 3px 8px 3px 6px;
   }
 
   .stat-hp-body {
-    min-width: 58px;
+    min-width: 64px;
     gap: 2px;
   }
 
   .stat-hp strong {
-    font-size: 14px;
+    font-size: 15px;
     line-height: 1;
   }
 
@@ -5397,20 +5436,24 @@ body {
   }
 
   .stat-essence {
-    padding: 3px 8px 3px 5px;
+    padding: 4px 9px 4px 6px;
   }
 
   .stat-essence strong {
-    font-size: 16px;
+    font-size: 17px;
     line-height: 1;
   }
 
   .top-action-btn {
-    height: 30px;
-    padding: 0 8px;
-    font-size: 12px;
+    height: 36px;
+    padding: 0 9px;
+    font-size: 12.5px;
     gap: 3px;
-    border-radius: 7px;
+    border-radius: 8px;
+  }
+
+  .top-more-item {
+    min-height: 40px;
   }
 
   .btn-seal-mini {
@@ -5418,14 +5461,14 @@ body {
   }
 
   .btn-top-more {
-    padding: 0 7px;
-  }
-
-  .btn-home-right {
     padding: 0 8px;
   }
 
-  /* 3-Section Portrait Flex Stage: Canvas (flex 1) -> 3-Tab Switcher -> Drawer (~39dvh) */
+  .btn-home-right {
+    padding: 0 9px;
+  }
+
+  /* 3-Section Portrait Flex Stage: Canvas (flex 1) -> 3-Tab Switcher -> Drawer (~40dvh) */
   .stage-wrap {
     display: flex;
     flex-direction: column;
@@ -5437,7 +5480,7 @@ body {
 
   .game-canvas {
     flex: 1 1 auto;
-    min-height: 43dvh;
+    min-height: 42dvh;
     width: 100%;
     height: auto;
     order: 1;
@@ -5446,20 +5489,30 @@ body {
   /* Compact Wave Preview & Boss HP Bar so outer ring 12-o'clock slot is never occluded */
   .wave-preview-bar {
     top: 4px;
-    max-width: calc(100vw - 16px);
+    max-width: calc(100vw - 14px);
     padding: 3px 8px;
-    gap: 4px;
-    border-radius: 10px;
+    gap: 5px;
+    border-radius: 999px;
   }
 
   .wave-preview-lead {
-    font-size: 10.5px;
+    font-size: 11px;
     padding-right: 4px;
   }
 
   .wave-preview-chip {
-    font-size: 10px;
-    padding: 1px 5px;
+    font-size: 11.5px;
+    padding: 2px 6px;
+    gap: 3px;
+  }
+
+  .wave-glyph-svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .wave-chip-count {
+    font-size: 11.5px;
   }
 
   .boss-hp-bar {
@@ -5510,10 +5563,10 @@ body {
 
   .mobile-tab-btn {
     position: relative;
-    height: 32px;
+    height: 40px;
     border: 1px solid transparent;
     border-radius: 8px;
-    background: rgba(255, 253, 248, 0.6);
+    background: rgba(255, 253, 248, 0.65);
     color: var(--ink-soft);
     font-family: var(--font-serif);
     font-size: 13px;
@@ -5567,10 +5620,10 @@ body {
     left: auto;
     right: auto;
     width: 100%;
-    flex: 0 0 39dvh;
-    max-height: 42dvh;
+    flex: 0 0 40dvh;
+    max-height: 44dvh;
     min-height: 225px;
-    padding: 6px 8px calc(env(safe-area-inset-bottom, 0px) + 8px);
+    padding: 6px 8px max(24px, calc(env(safe-area-inset-bottom, 0px) + 20px));
     background: linear-gradient(180deg, rgba(244, 236, 222, 0.98) 0%, rgba(238, 228, 210, 0.99) 100%);
     pointer-events: auto;
     overflow-y: auto;
@@ -5608,11 +5661,16 @@ body {
     max-height: none;
     gap: 6px;
     padding-right: 0;
+    padding-bottom: 12px;
   }
 
   .side-panel .paper-card {
     padding: 7px 9px;
     border-radius: 9px;
+  }
+
+  .ring-dir-btn {
+    min-height: 40px;
   }
 
   .synergy-list {
@@ -5629,7 +5687,7 @@ body {
   }
 
   .dock-cta-card .primary-cta {
-    height: 36px;
+    height: 40px;
     font-size: 14px;
     padding: 0 14px;
     flex: 0 0 auto;
@@ -5644,7 +5702,7 @@ body {
     min-width: 0;
   }
 
-  /* Single-Row Horizontally Scrollable 器灵囊 */
+  /* 6-Column Zero-Horizontal-Scroll 器灵囊 & 暂存灵匣 Grid (wraps cleanly to 2nd compact row if >6) */
   .bench-rule-hint {
     display: none;
   }
@@ -5655,38 +5713,39 @@ body {
 
   .bench-grid,
   .overflow-grid {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    gap: 6px;
-    padding-bottom: 2px;
-    touch-action: pan-x;
-    -webkit-overflow-scrolling: touch;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+    overflow-x: visible;
+    padding-bottom: 0;
+    touch-action: manipulation;
   }
 
   .hud-toast {
     position: fixed;
-    top: calc(var(--top-bar-h, 48px) + 8px);
+    top: calc(env(safe-area-inset-top, 0px) + 54px);
     bottom: auto;
     font-size: 12px;
     padding: 6px 12px;
   }
 
   .bench-slot {
-    flex: 0 0 60px;
-    width: 60px;
-    height: 58px;
-    padding: 3px 2px;
+    flex: none;
+    width: auto;
+    min-width: 0;
+    height: 54px;
+    padding: 2px 1px;
+    gap: 1px;
   }
 
   .bench-slot img {
-    width: 34px;
-    height: 34px;
+    width: 30px;
+    height: 30px;
   }
 
   .bench-slot-name {
-    font-size: 10px;
+    font-size: 9.5px;
+    line-height: 1.1;
   }
 
   /* Mobile Shop: 2-col on wider tablets, clean full-width 1-col on narrow phones (<=520px) to prevent tag/price overlap */
@@ -5698,30 +5757,21 @@ body {
   }
 
   @media (max-width: 520px) {
-    .brand-seal {
-      display: none;
-    }
-
     .top-bar {
-      padding: 0 5px;
-      gap: 3px;
+      padding: 0 6px;
+      gap: 4px;
     }
 
     .stat-hp-body {
-      min-width: 50px;
+      min-width: 60px;
     }
 
     .stat-hp strong {
-      font-size: 13px;
-    }
-
-    .stat-essence strong {
       font-size: 14.5px;
     }
 
-    .top-action-btn {
-      padding: 0 7px;
-      font-size: 11.5px;
+    .stat-essence strong {
+      font-size: 16.5px;
     }
 
     .shop-row,
@@ -5731,29 +5781,31 @@ body {
   }
 
   .shop-card {
-    padding: 6px 6px 6px 5px;
-    gap: 5px;
+    min-height: 54px;
+    padding: 6px 7px 6px 6px;
+    gap: 6px;
   }
 
   .shop-card img {
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
   }
 
   .shop-card-name {
-    font-size: 12px;
+    font-size: 12.5px;
   }
 
   .shop-card-role {
-    font-size: 10px;
+    font-size: 10.5px;
   }
 
   .shop-price-col {
-    min-width: 34px;
+    min-width: 44px;
+    padding: 4px 6px;
   }
 
   .shop-card-cost {
-    font-size: 12px;
+    font-size: 12.5px;
   }
 
   /* Mobile Inspector Floating Card: bottom-centered, never off-screen */
@@ -6013,14 +6065,24 @@ body {
   }
 }
 
-/* Extra-Compact Phone Top Bar (<= 680px, e.g. 390×844): Move 1x/暂停/静音 into More menu */
-@media (max-width: 680px) {
-  .brand-title {
+/* Streamlined Phone Portrait Top Bar (<= 768px, e.g. 390×844): 5 crisp items (Wave | HP | Essence | More | Home); Codex & tempo live in More menu */
+@media (max-width: 768px) {
+  .top-left,
+  .brand-title,
+  .top-tempo-group,
+  #btn-codex {
     display: none;
   }
 
-  .top-tempo-group {
-    display: none;
+  .top-bar {
+    justify-content: space-between;
+    padding: 0 8px;
+  }
+
+  .top-center {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 5px;
   }
 
   .top-more-mobile-tempo {
@@ -6036,12 +6098,17 @@ body {
 
   .top-more-mobile-tempo .tempo-btn {
     flex: 1 1 0;
+    min-height: 36px;
     padding: 6px 4px;
     text-align: center;
   }
 
   .top-more-mobile-only {
     display: block;
+  }
+
+  .top-more-mobile-codex {
+    display: flex;
   }
 
   .save-overview-grid {
@@ -6061,6 +6128,473 @@ body {
   .title-save-sub {
     text-align: left;
     white-space: normal;
+  }
+}
+
+/* ==================== Mobile Landscape Side-by-Side Split (844×390, 740×360, 915×412; never triggers desktop >=1024×768) ==================== */
+@media (orientation: landscape) and (max-height: 560px) {
+  html,
+  body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .app-shell {
+    position: relative;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+    overflow: hidden;
+  }
+
+  /* Minimal translucent top-left floating HUD pill over the left array canvas */
+  .top-bar {
+    position: fixed;
+    top: max(5px, env(safe-area-inset-top, 0px));
+    left: max(6px, env(safe-area-inset-left, 0px));
+    width: auto;
+    max-width: calc(57vw - 12px);
+    flex: none;
+    height: 34px;
+    min-height: 34px;
+    padding: 2px 6px;
+    gap: 5px;
+    border-radius: 10px;
+    background: rgba(250, 245, 235, 0.86);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(197, 144, 50, 0.44);
+    box-shadow: 0 3px 12px rgba(39, 37, 35, 0.12);
+    z-index: 26;
+  }
+
+  .top-left,
+  .brand-title,
+  .brand-version,
+  .stat-sub,
+  .stat-label,
+  .top-tempo-group,
+  #btn-codex {
+    display: none;
+  }
+
+  .top-center,
+  .top-right {
+    gap: 4px;
+  }
+
+  .stat-pill {
+    padding: 2px 6px;
+    gap: 4px;
+    border-radius: 7px;
+    font-size: 11.5px;
+  }
+
+  .stat-wave strong {
+    font-size: 12px;
+  }
+
+  .stat-icon {
+    width: 17px;
+    height: 17px;
+    font-size: 10px;
+    border-radius: 4px;
+  }
+
+  .stat-hp {
+    padding: 2px 6px 2px 4px;
+  }
+
+  .stat-hp-body {
+    min-width: 54px;
+    gap: 1.5px;
+  }
+
+  .stat-hp strong {
+    font-size: 12.5px;
+    line-height: 1;
+  }
+
+  .stat-hp-bar {
+    height: 3.5px;
+  }
+
+  .stat-essence {
+    padding: 2px 7px 2px 4px;
+  }
+
+  .stat-essence strong {
+    font-size: 14px;
+    line-height: 1;
+  }
+
+  .top-action-btn {
+    height: 26px;
+    padding: 0 7px;
+    font-size: 11.5px;
+    border-radius: 6px;
+  }
+
+  .top-more-mobile-tempo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 8px;
+    background: rgba(235, 224, 203, 0.85);
+    border: 1px solid rgba(39, 37, 35, 0.14);
+  }
+
+  .top-more-mobile-tempo .tempo-btn {
+    flex: 1 1 0;
+    padding: 5px 4px;
+    text-align: center;
+  }
+
+  .top-more-mobile-only {
+    display: block;
+  }
+
+  .top-more-mobile-codex {
+    display: flex;
+  }
+
+  .top-more-menu {
+    right: 0;
+    left: auto;
+    max-height: calc(100dvh - 50px);
+    overflow-y: auto;
+  }
+
+  /* Left-Right Split Stage: 57% full-height array disc | 43% full-height tabs + bench/shop + pinned bottom CTA */
+  .stage-wrap {
+    display: grid;
+    grid-template-columns: 57% 43%;
+    grid-template-rows: 36px minmax(0, 1fr);
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    flex: none;
+    overflow: hidden;
+  }
+
+  .game-canvas {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    order: initial;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    flex: none;
+  }
+
+  .stage-wrap.is-title-mode .game-canvas {
+    grid-column: 1 / -1;
+  }
+
+  /* Floating Wave & Boss pills neatly centered over the Left Canvas Column */
+  .wave-preview-bar {
+    top: max(42px, calc(env(safe-area-inset-top, 0px) + 41px));
+    left: 28.5%;
+    transform: translateX(-50%);
+    max-width: calc(57vw - 14px);
+    padding: 2px 7px;
+    gap: 4px;
+    border-radius: 999px;
+  }
+
+  .wave-preview-lead {
+    font-size: 10.5px;
+    padding-right: 3px;
+  }
+
+  .wave-preview-chip {
+    padding: 1px 5px;
+    font-size: 11px;
+    gap: 3px;
+  }
+
+  .wave-glyph-svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .wave-chip-count {
+    font-size: 11px;
+  }
+
+  .boss-hp-bar {
+    top: max(42px, calc(env(safe-area-inset-top, 0px) + 41px));
+    left: 28.5%;
+    transform: translateX(-50%);
+    width: calc(57vw - 18px);
+    min-width: 0;
+    max-width: 340px;
+    padding: 4px 9px 5px;
+  }
+
+  /* Right Column Row 1: Compact 3-Tab Switcher */
+  .mobile-tab-bar {
+    display: grid;
+    grid-column: 2;
+    grid-row: 1;
+    order: initial;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
+    height: 36px;
+    padding: 3px 6px;
+    border-top: none;
+    border-left: 1.5px solid rgba(197, 144, 50, 0.42);
+    border-bottom: 1px solid var(--ink-line);
+    background: linear-gradient(180deg, rgba(246, 238, 223, 0.98) 0%, rgba(238, 227, 208, 0.98) 100%);
+    z-index: 18;
+  }
+
+  .mobile-tab-btn {
+    height: 30px;
+    font-size: 12px;
+    padding: 0 4px;
+    border-radius: 7px;
+  }
+
+  /* Right Column Row 2: Full-Height Scrollable Bench/Shop or Synergies/Rings */
+  .side-panel {
+    grid-column: 2;
+    grid-row: 2;
+    order: initial;
+    position: static;
+    top: auto;
+    bottom: auto;
+    left: auto;
+    right: auto;
+    width: 100%;
+    height: 100%;
+    flex: none;
+    max-height: none;
+    min-height: 0;
+    padding: 5px 6px 0;
+    border-left: 1.5px solid rgba(197, 144, 50, 0.36);
+    background: linear-gradient(180deg, rgba(244, 236, 222, 0.98) 0%, rgba(238, 228, 210, 0.99) 100%);
+    pointer-events: auto;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 5px;
+  }
+
+  .stage-wrap[data-mobile-tab="shop"] #side-left {
+    display: none;
+  }
+  .stage-wrap[data-mobile-tab="shop"] #side-right {
+    display: flex;
+  }
+
+  .stage-wrap[data-mobile-tab="synergy"] #side-right,
+  .stage-wrap[data-mobile-tab="synergy"] #ring-dir-card {
+    display: none;
+  }
+  .stage-wrap[data-mobile-tab="synergy"] #side-left {
+    display: flex;
+    padding-bottom: max(14px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .stage-wrap[data-mobile-tab="rings"] #side-right,
+  .stage-wrap[data-mobile-tab="rings"] #synergy-card,
+  .stage-wrap[data-mobile-tab="rings"] #passives-card {
+    display: none;
+  }
+  .stage-wrap[data-mobile-tab="rings"] #side-left {
+    display: flex;
+    padding-bottom: max(14px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .right-dock-stack {
+    min-height: 100%;
+    max-height: none;
+    overflow: visible;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 0;
+  }
+
+  .side-panel .paper-card {
+    padding: 6px 7px;
+    border-radius: 8px;
+  }
+
+  .bench-rule-hint {
+    display: none;
+  }
+
+  .dock-header {
+    margin-bottom: 4px;
+  }
+
+  .dock-title {
+    font-size: 12.5px;
+  }
+
+  .dock-tip-pill {
+    font-size: 9.5px;
+    padding: 1px 5px;
+  }
+
+  .bench-grid,
+  .overflow-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 3px;
+    overflow-x: visible;
+    padding-bottom: 0;
+  }
+
+  .bench-slot {
+    flex: none;
+    width: auto;
+    min-width: 0;
+    height: 46px;
+    padding: 2px 1px;
+    gap: 1px;
+    border-radius: 7px;
+  }
+
+  .bench-slot img {
+    width: 26px;
+    height: 26px;
+  }
+
+  .bench-slot-name {
+    font-size: 9px;
+    line-height: 1.05;
+  }
+
+  .dock-shop {
+    margin-bottom: 4px;
+  }
+
+  .shop-row,
+  .shop-row.is-expanded {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+
+  .shop-card {
+    min-height: 48px;
+    padding: 5px 6px;
+    gap: 6px;
+  }
+
+  .shop-card img {
+    width: 32px;
+    height: 32px;
+  }
+
+  .shop-card-name {
+    font-size: 12px;
+  }
+
+  .shop-card-role {
+    font-size: 10px;
+  }
+
+  .shop-price-col {
+    min-width: 44px;
+    padding: 3px 6px;
+  }
+
+  .shop-card-cost {
+    font-size: 12px;
+  }
+
+  /* Pinned Compact Bottom CTA Bar (>= 40px height) in Right Column */
+  .dock-cta-card {
+    order: 99;
+    position: sticky;
+    bottom: 0;
+    margin-top: auto;
+    z-index: 8;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 7px max(5px, env(safe-area-inset-bottom, 0px)) !important;
+    border-radius: 9px 9px 0 0 !important;
+    background: rgba(250, 244, 232, 0.97);
+    box-shadow: 0 -4px 12px rgba(39, 37, 35, 0.12);
+  }
+
+  .dock-cta-card .primary-cta {
+    height: 40px;
+    font-size: 13.5px;
+    padding: 0 12px;
+    min-width: 112px;
+    flex: 0 0 auto;
+  }
+
+  .dock-cta-card .cta-sub {
+    font-size: 10.5px;
+    line-height: 1.25;
+    text-align: left;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  /* Landscape Floating Inspector & Toast stay neatly inside Left Column so Right Shop/Bench stays unobstructed */
+  .inspector-floating {
+    position: fixed;
+    left: max(8px, env(safe-area-inset-left, 0px));
+    right: calc(43% + 8px);
+    bottom: max(8px, env(safe-area-inset-bottom, 0px));
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - 54px);
+    overflow-y: auto;
+    z-index: 36;
+  }
+
+  .hud-toast {
+    position: fixed;
+    left: 28.5%;
+    bottom: 10px;
+    top: auto;
+    transform: translateX(-50%);
+    max-width: calc(57vw - 18px);
+    font-size: 11.5px;
+    padding: 5px 11px;
+  }
+
+  .mobile-sell-dropzone {
+    left: calc(57% + 6px);
+    right: max(6px, env(safe-area-inset-right, 0px));
+    bottom: max(6px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .synergy-list {
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  /* Landscape Modals: fit comfortably inside short 360~430px height */
+  .modal-panel {
+    max-height: calc(100dvh - 12px);
+    padding: 10px 12px;
+  }
+
+  .draft-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .title-hub-card {
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    padding: 12px 14px;
+  }
+
+  .title-main {
+    font-size: 26px;
   }
 }
 
