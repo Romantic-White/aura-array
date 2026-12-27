@@ -1,8 +1,8 @@
 import {
   applySaveEnvelope,
   downloadSaveJsonFile,
-  exportCurrentSaveCode,
-  parseSaveInput,
+  exportCurrentSaveCodeAsync,
+  parseSaveInputAsync,
   readCurrentSaveSummary,
   type SaveEnvelope,
 } from '../storage/saveTransfer.ts';
@@ -28,6 +28,7 @@ export class SaveModalController {
   private draftImportText = '';
   private exportNotice: { tone: 'ok' | 'info' | 'warn'; text: string } | null = null;
   private importNotice: { tone: 'ok' | 'info' | 'warn'; text: string } | null = null;
+  private renderSeq = 0;
 
   constructor(
     onClose: () => void,
@@ -51,7 +52,8 @@ export class SaveModalController {
     container.classList.add('modal-panel-codex', 'modal-panel-save');
 
     const currentSummary = readCurrentSaveSummary();
-    const { code: currentCode } = exportCurrentSaveCode();
+    const seq = ++this.renderSeq;
+    const exportCodePromise = exportCurrentSaveCodeAsync();
 
     // 1. Header
     const header = document.createElement('div');
@@ -150,7 +152,7 @@ export class SaveModalController {
     const codeLabel = document.createElement('label');
     codeLabel.className = 'save-field-label';
     codeLabel.htmlFor = 'save-export-textarea';
-    codeLabel.textContent = `单行存档码（共 ${currentCode.length} 字符，可直接发送至微信/备忘录）`;
+    codeLabel.textContent = '正在生成压缩存档码…';
 
     const selectAllBtn = document.createElement('button');
     selectAllBtn.type = 'button';
@@ -166,7 +168,14 @@ export class SaveModalController {
     exportTextarea.readOnly = true;
     exportTextarea.spellcheck = false;
     exportTextarea.rows = 4;
-    exportTextarea.value = currentCode;
+    exportTextarea.value = '';
+
+    void exportCodePromise.then(({ code, codeVersion }) => {
+      if (seq !== this.renderSeq) return;
+      exportTextarea.value = code;
+      const fmtTag = codeVersion === 2 ? 'AURA2 压缩' : 'AURA1';
+      codeLabel.textContent = `单行存档码（${fmtTag} · 共 ${code.length} 字符，兼容旧版 AURA1）`;
+    });
 
     const exportNoticeEl = document.createElement('div');
     exportNoticeEl.className = `save-notice${this.exportNotice ? ` is-${this.exportNotice.tone}` : ' is-hidden'}`;
@@ -200,34 +209,37 @@ export class SaveModalController {
 
     copyBtn.addEventListener('click', () => {
       this.playClick();
-      const text = exportTextarea.value;
-      const fallbackCopy = (): void => {
-        selectExportTextarea();
-        let ok = false;
-        try {
-          ok = document.execCommand('copy');
-        } catch {
-          ok = false;
-        }
-        if (ok) {
-          setExportNotice('ok', '已复制单行存档码，可直接在手机或另一浏览器粘贴导入。');
-        } else {
-          setExportNotice('info', '已为您全选存档码，请长按输入框或按 Ctrl+C 复制。');
-        }
-      };
-
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        navigator.clipboard
-          .writeText(text)
-          .then(() => {
+      void exportCodePromise.then(({ code }) => {
+        if (seq !== this.renderSeq) return;
+        const text = exportTextarea.value || code;
+        const fallbackCopy = (): void => {
+          selectExportTextarea();
+          let ok = false;
+          try {
+            ok = document.execCommand('copy');
+          } catch {
+            ok = false;
+          }
+          if (ok) {
             setExportNotice('ok', '已复制单行存档码，可直接在手机或另一浏览器粘贴导入。');
-          })
-          .catch(() => {
-            fallbackCopy();
-          });
-      } else {
-        fallbackCopy();
-      }
+          } else {
+            setExportNotice('info', '已为您全选存档码，请长按输入框或按 Ctrl+C 复制。');
+          }
+        };
+
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard
+            .writeText(text)
+            .then(() => {
+              setExportNotice('ok', '已复制单行存档码，可直接在手机或另一浏览器粘贴导入。');
+            })
+            .catch(() => {
+              fallbackCopy();
+            });
+        } else {
+          fallbackCopy();
+        }
+      });
     });
 
     downloadBtn.addEventListener('click', () => {
@@ -277,7 +289,7 @@ export class SaveModalController {
     const importLabel = document.createElement('label');
     importLabel.className = 'save-field-label';
     importLabel.htmlFor = 'save-import-textarea';
-    importLabel.textContent = '粘贴存档码 (AURA1:...) 或 .json 存档原文';
+    importLabel.textContent = '粘贴存档码 (AURA2:/AURA1:) 或 .json 存档原文';
 
     const importInlineBtns = document.createElement('div');
     importInlineBtns.className = 'save-inline-btns';
@@ -302,25 +314,32 @@ export class SaveModalController {
     importTextarea.className = 'save-textarea';
     importTextarea.spellcheck = false;
     importTextarea.rows = 4;
-    importTextarea.placeholder = '在此长按粘贴 AURA1:... 存档码，或粘贴导出的 JSON 原文';
+    importTextarea.placeholder = '在此长按粘贴 AURA2:...（兼容旧版 AURA1:...）存档码，或粘贴导出的 JSON 原文';
     importTextarea.value = this.draftImportText;
 
     const importNoticeEl = document.createElement('div');
     importNoticeEl.className = `save-notice${this.importNotice ? ` is-${this.importNotice.tone}` : ' is-hidden'}`;
     importNoticeEl.textContent = this.importNotice?.text ?? '';
 
-    const runVerify = (rawText: string): void => {
+    const runVerify = async (rawText: string): Promise<void> => {
       this.draftImportText = rawText;
-      const result = parseSaveInput(rawText);
+      const result = await parseSaveInputAsync(rawText);
+      if (seq !== this.renderSeq) return;
       if (!result.ok) {
         this.pendingEnvelope = null;
         this.importNotice = { tone: 'warn', text: result.message };
       } else {
         this.pendingEnvelope = result.envelope;
         this.pendingSourceKind = result.sourceKind;
+        const kindLabel =
+          result.sourceKind === 'json'
+            ? 'JSON 存档文件'
+            : result.codeVersion === 2
+              ? 'AURA2 压缩存档码'
+              : '旧版 AURA1 存档码';
         this.importNotice = {
           tone: 'info',
-          text: `校验通过（${result.sourceKind === 'code' ? '单行存档码' : 'JSON 存档文件'} · 校验和 ${result.envelope.checksum}），请核对下方对比后确认覆盖。`,
+          text: `校验通过（${kindLabel} · 校验和 ${result.envelope.checksum}），请核对下方对比后确认覆盖。`,
         };
       }
       this.renderInto(container);

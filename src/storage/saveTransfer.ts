@@ -1,10 +1,18 @@
 import { GALLERY_PRESETS } from '../data/gallery.ts';
 import { META_UPGRADES } from '../data/metaUpgrades.ts';
 import { SPIRIT_MAP } from '../data/spirits.ts';
-import type { SpiritId } from '../types/game.ts';
+import { PASSIVE_DEFS } from '../data/waves.ts';
+import type {
+  PassiveId,
+  RingDirection,
+  RingIndex,
+  SpiritId,
+  SpiritTier,
+} from '../types/game.ts';
 import {
   loadLeaderboard,
   type LeaderboardRunEntry,
+  type SnapshotRingState,
 } from './leaderboard.ts';
 import {
   countTotalUpgradeLevels,
@@ -23,6 +31,8 @@ import {
 export const SAVE_APP_ID = 'aura-array' as const;
 export const SAVE_SCHEMA_VERSION = 1 as const;
 export const SAVE_CODE_PREFIX = 'AURA1:';
+export const SAVE_CODE_V2_PREFIX = 'AURA2:';
+const SAVE_V2_CHECKSUM_SALT = `${SAVE_APP_ID}:v2:`;
 
 export const STORAGE_KEYS = {
   meta: 'aura_array_meta_v1',
@@ -69,8 +79,46 @@ export type SaveParseErrorCode =
   | 'corrupt_data';
 
 export type SaveParseResult =
-  | { ok: true; envelope: SaveEnvelope; sourceKind: 'code' | 'json' }
+  | { ok: true; envelope: SaveEnvelope; sourceKind: 'code' | 'json'; codeVersion?: 1 | 2 }
   | { ok: false; code: SaveParseErrorCode; message: string };
+
+type SlimPassive = [PassiveId, number] | [PassiveId, number, string];
+type SlimSlot = 0 | [SpiritId, SpiritTier];
+type SlimRing = [RingDirection, SlimSlot[]];
+
+interface SlimLeaderboardEntry {
+  id: string;
+  ts: number;
+  w: number;
+  dur: number;
+  k: number;
+  ps?: number;
+  dao?: number;
+  geo?: string[];
+  tr?: string[];
+  p?: SlimPassive[];
+  rg: [SlimRing, SlimRing, SlimRing];
+  v?: 1;
+}
+
+interface SlimMetaPayload {
+  e?: number;
+  te?: number;
+  w?: number;
+  r?: number;
+  vic?: number;
+  u?: Record<string, number>;
+}
+
+interface SlimV2Payload {
+  v: 2;
+  t?: number;
+  m?: SlimMetaPayload;
+  l?: SlimLeaderboardEntry[];
+  wl?: SpiritId[];
+  fp?: string[];
+  td?: 1;
+}
 
 /**
  * Deterministic canonical JSON serializer (sorts object keys recursively)
@@ -111,11 +159,15 @@ export function computeFnv1aHex(input: string): string {
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
-  const chunkSize = 0x8000;
+  const chunkSize = 0x4000;
   const parts: string[] = [];
   for (let i = 0; i < bytes.length; i += chunkSize) {
     const slice = bytes.subarray(i, i + chunkSize);
-    parts.push(String.fromCharCode(...slice));
+    let chunkStr = '';
+    for (let j = 0; j < slice.length; j++) {
+      chunkStr += String.fromCharCode(slice[j]);
+    }
+    parts.push(chunkStr);
   }
   return btoa(parts.join(''))
     .replace(/\+/g, '-')
@@ -142,6 +194,225 @@ function base64UrlToBytes(b64url: string): Uint8Array {
     bytes[i] = binary.charCodeAt(i);
   }
   return bytes;
+}
+
+export function supportsDeflateRaw(): boolean {
+  return (
+    typeof CompressionStream === 'function' &&
+    typeof DecompressionStream === 'function'
+  );
+}
+
+async function compressDeflateRaw(data: Uint8Array): Promise<Uint8Array> {
+  const cs = new CompressionStream('deflate-raw');
+  const writer = cs.writable.getWriter();
+  const copy = new Uint8Array(data.byteLength);
+  copy.set(data);
+  const writePromise = writer.write(copy).then(() => writer.close());
+  const reader = cs.readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  }
+  await writePromise;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+async function decompressDeflateRaw(data: Uint8Array): Promise<Uint8Array> {
+  const ds = new DecompressionStream('deflate-raw');
+  const writer = ds.writable.getWriter();
+  const copy = new Uint8Array(data.byteLength);
+  copy.set(data);
+  const writePromise = writer
+    .write(copy)
+    .then(() => writer.close())
+    .catch(() => undefined);
+  const reader = ds.readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  }
+  await writePromise;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+function slimSavePayload(envelope: SaveEnvelope): SlimV2Payload {
+  const { data } = envelope;
+  const slim: SlimV2Payload = { v: 2 };
+  const ts = Date.parse(envelope.exportedAt);
+  if (!Number.isNaN(ts)) {
+    slim.t = ts;
+  }
+
+  const m: SlimMetaPayload = {};
+  if (data.meta.daoEssence > 0) m.e = data.meta.daoEssence;
+  if (data.meta.totalEarnedDao > 0) m.te = data.meta.totalEarnedDao;
+  if (data.meta.highestWave > 0) m.w = data.meta.highestWave;
+  if (data.meta.totalRuns > 0) m.r = data.meta.totalRuns;
+  if (data.meta.totalVictories > 0) m.vic = data.meta.totalVictories;
+
+  const nonZeroUpgrades: Record<string, number> = {};
+  for (const [k, lv] of Object.entries(data.meta.upgrades)) {
+    if (typeof lv === 'number' && lv > 0) {
+      nonZeroUpgrades[k] = lv;
+    }
+  }
+  if (Object.keys(nonZeroUpgrades).length > 0) {
+    m.u = nonZeroUpgrades;
+  }
+  if (Object.keys(m).length > 0) {
+    slim.m = m;
+  }
+
+  if (data.leaderboard.length > 0) {
+    slim.l = data.leaderboard.map((entry): SlimLeaderboardEntry => {
+      const se: SlimLeaderboardEntry = {
+        id: entry.id,
+        ts: entry.timestamp,
+        w: entry.wave,
+        dur: entry.durationSec,
+        k: entry.totalKills,
+        rg: entry.rings.map((ring): SlimRing => [
+          ring.dir,
+          ring.slots.map((sl): SlimSlot => (sl ? [sl.defId, sl.tier] : 0)),
+        ]) as [SlimRing, SlimRing, SlimRing],
+      };
+      if (entry.peakSynergies > 0) se.ps = entry.peakSynergies;
+      if (entry.daoEarned > 0) se.dao = entry.daoEarned;
+      if (entry.activeGeoNames.length > 0) se.geo = entry.activeGeoNames;
+      if (entry.activeTraitNames.length > 0) se.tr = entry.activeTraitNames;
+      if (entry.passives.length > 0) {
+        se.p = entry.passives.map((p): SlimPassive => {
+          const defName = PASSIVE_DEFS[p.id]?.name;
+          return defName === p.name ? [p.id, p.stacks] : [p.id, p.stacks, p.name];
+        });
+      }
+      if (entry.victory) se.v = 1;
+      return se;
+    });
+  }
+
+  if (data.wishlist.length > 0) slim.wl = data.wishlist;
+  if (data.followedPresets.length > 0) slim.fp = data.followedPresets;
+  if (data.tutorialDone) slim.td = 1;
+
+  return slim;
+}
+
+function expandSlimV2Payload(raw: unknown): { data: SaveDataPayload; exportedAt: string } | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const slim = raw as Partial<SlimV2Payload>;
+  if (slim.v !== 2) return null;
+
+  const rawMeta = slim.m && typeof slim.m === 'object' ? slim.m : {};
+  const meta = sanitizeMeta({
+    daoEssence: rawMeta.e ?? 0,
+    totalEarnedDao: rawMeta.te ?? 0,
+    highestWave: rawMeta.w ?? 0,
+    totalRuns: rawMeta.r ?? 0,
+    totalVictories: rawMeta.vic ?? 0,
+    upgrades: rawMeta.u ?? {},
+  });
+  if (!meta) return null;
+
+  const expandedBoard: LeaderboardRunEntry[] = [];
+  if (Array.isArray(slim.l)) {
+    for (const item of slim.l) {
+      if (!item || typeof item !== 'object' || !Array.isArray(item.rg) || item.rg.length !== 3) {
+        continue;
+      }
+      const rings: SnapshotRingState[] = [];
+      let ringsValid = true;
+      for (let idx = 0; idx < 3; idx++) {
+        const sr = item.rg[idx];
+        if (!Array.isArray(sr) || sr.length !== 2 || !Array.isArray(sr[1])) {
+          ringsValid = false;
+          break;
+        }
+        const dir: RingDirection = sr[0] === -1 ? -1 : 1;
+        const slots = sr[1].map((sl): { defId: SpiritId; tier: SpiritTier } | null => {
+          if (sl === 0 || sl === null) return null;
+          if (Array.isArray(sl) && typeof sl[0] === 'string' && typeof sl[1] === 'number') {
+            return { defId: sl[0] as SpiritId, tier: sl[1] as SpiritTier };
+          }
+          return null;
+        });
+        rings.push({ index: idx as RingIndex, dir, slots });
+      }
+      if (!ringsValid || rings.length !== 3) continue;
+
+      const passives: LeaderboardRunEntry['passives'] = [];
+      if (Array.isArray(item.p)) {
+        for (const sp of item.p) {
+          if (Array.isArray(sp) && typeof sp[0] === 'string' && typeof sp[1] === 'number') {
+            const pid = sp[0] as PassiveId;
+            const name = typeof sp[2] === 'string' ? sp[2] : (PASSIVE_DEFS[pid]?.name ?? pid);
+            passives.push({ id: pid, name, stacks: Math.max(1, Math.floor(sp[1])) });
+          }
+        }
+      }
+
+      expandedBoard.push({
+        id: String(item.id ?? ''),
+        timestamp: Number(item.ts ?? 0),
+        wave: Number(item.w ?? 1),
+        durationSec: Number(item.dur ?? 0),
+        totalKills: Number(item.k ?? 0),
+        peakSynergies: Number(item.ps ?? 0),
+        daoEarned: Number(item.dao ?? 0),
+        activeGeoNames: Array.isArray(item.geo) ? item.geo : [],
+        activeTraitNames: Array.isArray(item.tr) ? item.tr : [],
+        passives,
+        rings: rings as [SnapshotRingState, SnapshotRingState, SnapshotRingState],
+        victory: item.v === 1,
+      });
+    }
+  }
+
+  const leaderboard = sanitizeLeaderboard(expandedBoard);
+  const wishlist = sanitizeWishlist(slim.wl ?? []);
+  const followedPresets = sanitizeFollowedPresets(slim.fp ?? []);
+  if (!leaderboard || !wishlist) return null;
+
+  const exportedAt =
+    typeof slim.t === 'number' && Number.isFinite(slim.t)
+      ? new Date(slim.t).toISOString()
+      : new Date().toISOString();
+
+  return {
+    exportedAt,
+    data: {
+      meta,
+      leaderboard,
+      wishlist,
+      followedPresets,
+      tutorialDone: slim.td === 1,
+    },
+  };
 }
 
 function readTutorialDoneFlag(): boolean {
@@ -193,15 +464,51 @@ export function buildSaveEnvelope(): SaveEnvelope {
   };
 }
 
+/**
+ * Legacy v1 synchronous encoder (`AURA1:...`), kept for backwards-compatible fallback.
+ */
 export function encodeSaveCode(envelope: SaveEnvelope): string {
   const json = JSON.stringify(envelope);
   const bytes = new TextEncoder().encode(json);
   return `${SAVE_CODE_PREFIX}${bytesToBase64Url(bytes)}`;
 }
 
+/**
+ * Compact v2 encoder (`AURA2:<fnv1a8>:<b64url>`) using structure slimming + deflate-raw.
+ * Gracefully falls back to legacy `AURA1:` if CompressionStream is unavailable.
+ */
+export async function encodeSaveCodeV2(
+  envelope: SaveEnvelope
+): Promise<{ code: string; codeVersion: 1 | 2 }> {
+  if (!supportsDeflateRaw()) {
+    return { code: encodeSaveCode(envelope), codeVersion: 1 };
+  }
+  try {
+    const slimJson = JSON.stringify(slimSavePayload(envelope));
+    const checksum = computeFnv1aHex(`${SAVE_V2_CHECKSUM_SALT}${slimJson}`);
+    const compressed = await compressDeflateRaw(new TextEncoder().encode(slimJson));
+    return {
+      code: `${SAVE_CODE_V2_PREFIX}${checksum}:${bytesToBase64Url(compressed)}`,
+      codeVersion: 2,
+    };
+  } catch {
+    return { code: encodeSaveCode(envelope), codeVersion: 1 };
+  }
+}
+
 export function exportCurrentSaveCode(): { code: string; envelope: SaveEnvelope } {
   const envelope = buildSaveEnvelope();
   return { code: encodeSaveCode(envelope), envelope };
+}
+
+export async function exportCurrentSaveCodeAsync(): Promise<{
+  code: string;
+  envelope: SaveEnvelope;
+  codeVersion: 1 | 2;
+}> {
+  const envelope = buildSaveEnvelope();
+  const { code, codeVersion } = await encodeSaveCodeV2(envelope);
+  return { code, envelope, codeVersion };
 }
 
 export function formatSaveFilename(date = new Date()): string {
@@ -332,7 +639,7 @@ function sanitizeFollowedPresets(raw: unknown): string[] {
 }
 
 /**
- * Parses and strictly validates either a single-line `AURA1:...` save code
+ * Parses and strictly validates either a legacy `AURA1:...` save code
  * or an exported `.json` save file. Never mutates localStorage.
  */
 export function parseSaveInput(rawInput: string): SaveParseResult {
@@ -370,11 +677,17 @@ export function parseSaveInput(rawInput: string): SaveParseResult {
         message: '存档码解码失败：可能复制遗漏了首尾字符或包含乱码，请重新完整复制。',
       };
     }
+  } else if (/^[A-Z]+[12]:/.test(compact) && !compact.startsWith(SAVE_CODE_V2_PREFIX)) {
+    return {
+      ok: false,
+      code: 'wrong_app',
+      message: '此存档码不属于《器灵布阵 · Aura Array》，已拒绝导入以保护现有进度。',
+    };
   } else if (!trimmed.startsWith('{')) {
     return {
       ok: false,
       code: 'format',
-      message: '无法识别该文本格式：请粘贴以 AURA1: 开头的存档码，或导入导出的 .json 存档文件。',
+      message: '无法识别该文本格式：请粘贴以 AURA2: 或 AURA1: 开头的存档码，或导入导出的 .json 存档文件。',
     };
   }
 
@@ -466,6 +779,7 @@ export function parseSaveInput(rawInput: string): SaveParseResult {
   return {
     ok: true,
     sourceKind,
+    codeVersion: sourceKind === 'code' ? 1 : undefined,
     envelope: {
       app: SAVE_APP_ID,
       schemaVersion: SAVE_SCHEMA_VERSION,
@@ -478,7 +792,120 @@ export function parseSaveInput(rawInput: string): SaveParseResult {
 }
 
 /**
- * Overwrites all 4 localStorage keys atomically with the validated envelope.
+ * Full async parser seamlessly supporting compressed `AURA2:` codes,
+ * legacy `AURA1:` codes, and `.json` save files.
+ */
+export async function parseSaveInputAsync(rawInput: string): Promise<SaveParseResult> {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      code: 'empty',
+      message: '请先粘贴存档码或选择存档文件。',
+    };
+  }
+
+  const compact = trimmed.replace(/\s+/g, '');
+  if (!compact.startsWith(SAVE_CODE_V2_PREFIX)) {
+    return parseSaveInput(rawInput);
+  }
+
+  const body = compact.slice(SAVE_CODE_V2_PREFIX.length);
+  const sep = body.indexOf(':');
+  if (sep !== 8) {
+    return {
+      ok: false,
+      code: 'format',
+      message: 'AURA2 存档码格式损坏（缺少 8 位 FNV-1a 校验头），请确认是否完整复制。',
+    };
+  }
+
+  const expectedHash = body.slice(0, 8).toLowerCase();
+  if (!/^[0-9a-f]{8}$/.test(expectedHash)) {
+    return {
+      ok: false,
+      code: 'format',
+      message: 'AURA2 存档码校验头格式无效，请重新完整复制。',
+    };
+  }
+
+  const b64 = body.slice(9);
+  if (!b64) {
+    return {
+      ok: false,
+      code: 'format',
+      message: 'AURA2 存档码压缩数据段为空，请重新完整复制。',
+    };
+  }
+
+  if (!supportsDeflateRaw()) {
+    return {
+      ok: false,
+      code: 'unsupported_version',
+      message: '当前浏览器不支持原生解压缩（DecompressionStream），请升级浏览器或使用 .json 存档文件导入。',
+    };
+  }
+
+  let slimJson = '';
+  try {
+    const compressed = base64UrlToBytes(b64);
+    const rawBytes = await decompressDeflateRaw(compressed);
+    slimJson = new TextDecoder('utf-8', { fatal: true }).decode(rawBytes);
+  } catch {
+    return {
+      ok: false,
+      code: 'checksum_mismatch',
+      message: 'AURA2 存档码解压失败：内容可能截断或已被修改，已阻止覆盖现有存档。',
+    };
+  }
+
+  const actualHash = computeFnv1aHex(`${SAVE_V2_CHECKSUM_SALT}${slimJson}`);
+  if (actualHash !== expectedHash) {
+    return {
+      ok: false,
+      code: 'checksum_mismatch',
+      message: '存档校验失败：内容可能不完整或已被手动修改，已阻止覆盖现有存档。',
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(slimJson);
+  } catch {
+    return {
+      ok: false,
+      code: 'corrupt_data',
+      message: 'AURA2 存档内容结构受损，已阻止覆盖现有存档。',
+    };
+  }
+
+  const expanded = expandSlimV2Payload(parsed);
+  if (!expanded) {
+    return {
+      ok: false,
+      code: 'corrupt_data',
+      message: '存档内部字段不完整，未能通过安全校验，现有存档保持不变。',
+    };
+  }
+
+  const canonicalChecksum = computeFnv1aHex(canonicalStringify(expanded.data));
+  return {
+    ok: true,
+    sourceKind: 'code',
+    codeVersion: 2,
+    envelope: {
+      app: SAVE_APP_ID,
+      schemaVersion: SAVE_SCHEMA_VERSION,
+      exportedAt: expanded.exportedAt,
+      checksum: canonicalChecksum,
+      summary: computeSummary(expanded.data),
+      data: expanded.data,
+    },
+  };
+}
+
+/**
+ * Overwrites all localStorage keys atomically with the validated envelope.
  */
 export function applySaveEnvelope(envelope: SaveEnvelope): void {
   const { meta, leaderboard, wishlist, followedPresets, tutorialDone } = envelope.data;
