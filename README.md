@@ -1,6 +1,6 @@
-# 器灵布阵 · Aura Array (v0.3.0)
+# 器灵布阵 · Aura Array (v0.3.1)
 
-宣纸水墨几何风格的纯前端修仙轨阵塔防与自走布阵游戏，基于 Vite + TypeScript + HiDPI Canvas2D + Web Audio API 构建，无额外前端框架依赖。支持桌面端与手机端自适应游玩、20 种天地人仙四阶可叠加阵法与阴阳转向、Top 50 排布复盘与战绩图保存、以及 `AURA1:` 存档码与 `.json` 跨浏览器存档迁移。
+宣纸水墨几何风格的纯前端修仙轨阵塔防与自走布阵游戏，基于 Vite + TypeScript + HiDPI Canvas2D + Web Audio API 构建，无额外前端框架依赖。支持桌面端与手机横/竖屏自适应布局、一键全屏与 PWA 桌面全屏、20 种天地人仙四阶可叠加阵法与阴阳转向、Top 50 排布复盘与战绩图保存、以及 `AURA2:` 压缩存档码（兼容旧版 `AURA1:`）与 `.json` 跨浏览器存档迁移。
 
 **在线试玩**：https://romantic-white.github.io/aura-array/
 
@@ -61,6 +61,8 @@ npm run dev
 npm run build
 ```
 
-## 许可协议
+## 版权声明
 
-MIT License © 2026 Romantic-White (繁花落影)
+本仓库仅用于在线试玩展示；游戏名称、玩法、文本、美术与代码版权归开发者所有，未经许可请勿用于商业用途。
+
+Copyright © 2026 Romantic-White. All Rights Reserved.
