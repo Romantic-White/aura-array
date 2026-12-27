@@ -52,6 +52,7 @@ import type {
 import { CodexModalController, type CodexTabId } from './codexModal.ts';
 import { LeaderboardModalController } from './leaderboardModal.ts';
 import { renderRichText } from './richText.ts';
+import { setStructuredTooltip, type TooltipCardData, type TooltipRow } from './tooltip.ts';
 
 type FormationGradeKey = 'ren' | 'di' | 'tian' | 'xian';
 
@@ -1112,7 +1113,18 @@ export class HudController {
     const lead = document.createElement('span');
     lead.className = `wave-preview-lead${waveDef.isBossWave ? ' is-boss' : ''}`;
     lead.textContent = waveDef.isBossWave ? `第 ${s.wave} 波·首领` : `下波 · 第 ${s.wave} 波`;
-    lead.dataset.tip = `${waveDef.title}：${waveDef.subtitle}`;
+    setStructuredTooltip(
+      lead,
+      {
+        title: `第 ${s.wave} 波 · ${waveDef.title}`,
+        accentColor: waveDef.isBossWave ? '#a8281c' : '#c59032',
+        badges: waveDef.isBossWave
+          ? [{ text: '首领波次', tone: 'warn' }]
+          : [{ text: `清波赏 +${waveDef.clearBonus} 石`, tone: 'gold' }],
+        rows: [{ badge: '预告', text: waveDef.subtitle }],
+      },
+      { tapToOpen: true }
+    );
     this.elWavePreviewBar.appendChild(lead);
 
     // Order: boss -> treasure -> special mechanics -> standard
@@ -1139,9 +1151,35 @@ export class HudController {
       chip.className = `wave-preview-chip${kind === 'boss' ? ' is-boss' : kind === 'treasure' ? ' is-treasure' : ''}`;
       chip.innerHTML = `${getEnemyMiniGlyphSvg(kind, accent)}<strong class="wave-chip-count">×${cnt}</strong>`;
 
-      chip.dataset.tip = bossDef
-        ? `${bossDef.name}（${bossDef.tag}）：${bossDef.summary} 克制：${bossDef.counterTip}`
-        : `${def.name}（${def.tag} · 赏 +${def.reward} 石）：${def.summary} 克制：${def.counterTip}`;
+      const enemyCard: TooltipCardData = bossDef
+        ? {
+            title: bossDef.name,
+            subtitle: `本波首领 ×${cnt}`,
+            accentColor: bossDef.accentColor,
+            badges: [
+              { text: bossDef.tag, tone: 'warn' },
+              { text: `+${def.reward} 灵石`, tone: 'gold' },
+              { text: '+6 永久道韵', tone: 'active' },
+            ],
+            rows: [
+              { badge: '机制', text: bossDef.summary, tone: 'accent' },
+              { badge: '克制', text: bossDef.counterTip, tone: 'counter' },
+            ],
+          }
+        : {
+            title: def.name,
+            subtitle: `本波出现 ×${cnt}`,
+            accentColor: def.accentColor,
+            badges: [
+              { text: def.tag, tone: 'muted' },
+              { text: `赏 +${def.reward} 石`, tone: 'gold' },
+            ],
+            rows: [
+              { badge: '机制', text: def.summary, tone: 'accent' },
+              { badge: '克制', text: def.counterTip, tone: 'counter' },
+            ],
+          };
+      setStructuredTooltip(chip, enemyCard, { tapToOpen: true });
 
       this.elWavePreviewBar.appendChild(chip);
     }
@@ -1237,22 +1275,65 @@ export class HudController {
     }
   }
 
-  private buildTraitTooltip(
+  private collectOwnedSpiritSets(): { deployed: Set<SpiritId>; benched: Set<SpiritId> } {
+    const s = this.engine.state;
+    const deployed = new Set<SpiritId>();
+    const benched = new Set<SpiritId>();
+    for (const ring of s.rings) {
+      for (const sp of ring.slots) {
+        if (sp) deployed.add(sp.defId);
+      }
+    }
+    for (const sp of s.bench) {
+      if (sp) benched.add(sp.defId);
+    }
+    for (const sp of s.overflowBench) {
+      if (sp) benched.add(sp.defId);
+    }
+    return { deployed, benched };
+  }
+
+  private buildTraitTooltipCard(
     name: string,
     shortTag: string,
+    color: string,
+    count: number,
+    activeTier: 0 | 2 | 3 | 4 | 5,
     tiers: readonly { tier: number; name: string; detail: string }[],
-    spiritNames: string[]
-  ): string {
-    const tierLines = tiers
-      .map((t) => `${t.tier}件·${t.name}：${t.detail.replace(/[\[\]{}]/g, '')}`)
-      .join(' | ');
-    return `${name}（${shortTag}）｜计件：Ⅰ/Ⅱ阶计1件，Ⅲ阶计2件｜成员：${spiritNames.join('、')}｜${tierLines}`;
+    memberDefs: readonly { id: SpiritId; name: string }[],
+    owned: { deployed: Set<SpiritId>; benched: Set<SpiritId> }
+  ): TooltipCardData {
+    return {
+      title: name,
+      subtitle: shortTag,
+      accentColor: color,
+      badges: [
+        activeTier >= 2
+          ? { text: `已激活 ${activeTier}件 · 当前 ${count}件`, tone: 'active' }
+          : { text: count > 0 ? `当前 ${count}/2件` : '未激活', tone: 'muted' },
+        { text: 'Ⅰ/Ⅱ阶=1件 · Ⅲ阶=2件', tone: 'gold' },
+      ],
+      membersLabel: '成员',
+      members: memberDefs.map((m) => ({
+        name: m.name,
+        deployed: owned.deployed.has(m.id),
+        benched: !owned.deployed.has(m.id) && owned.benched.has(m.id),
+      })),
+      rows: tiers.map((t) => ({
+        badge: `${t.tier}件`,
+        title: t.name,
+        text: t.detail,
+        active: count >= t.tier,
+        current: activeTier === t.tier,
+      })),
+    };
   }
 
   private syncSynergyBadges(): void {
     const s = this.engine.state;
     const syn = s.synergy;
     const ampPct = Math.round(syn.triAmpMultiplier * 100);
+    const ownedSpirits = this.collectOwnedSpiritSets();
 
     const TIER_LEVELS: Array<2 | 3 | 4 | 5> = [2, 3, 4, 5];
 
@@ -1295,7 +1376,33 @@ export class HudController {
         const card = document.createElement('div');
         card.className = `synergy-item is-active is-immortal is-grade-${gKey}`;
         card.style.setProperty('--syn-color', imm.accentColor);
-        card.dataset.tip = `${imm.name}（${gMeta.label}${polarityLabel ? ` · ${polarityLabel}` : ''} · ${imm.effectTitle}）：${imm.effectSummary.replace(/[\[\]{}]/g, '')}｜可多阵同时叠加；需保留全部 ${imm.requiredCount} 枚核心器灵，余位再增他器不变，撤减任一必需器灵即停。`;
+        setStructuredTooltip(
+          card,
+          {
+            title: imm.name,
+            subtitle: imm.effectTitle,
+            accentColor: imm.accentColor,
+            badges: [
+              { text: gMeta.label, tone: 'active' },
+              ...(polarityLabel ? [{ text: polarityLabel, tone: 'gold' as const }] : []),
+              { text: `核心 ${imm.requiredCount} 子`, tone: 'muted' },
+            ],
+            rows: [
+              {
+                badge: '绝技',
+                title: imm.effectTitle,
+                text: imm.effectSummary,
+                active: true,
+                current: true,
+              },
+              {
+                badge: '规则',
+                text: `可多阵同时叠加；保留全部 {${imm.requiredCount}} 枚核心器灵即可维持，余位再增他器不变。`,
+              },
+            ],
+          },
+          { tapToOpen: true }
+        );
 
         const top = document.createElement('div');
         top.className = 'synergy-row-top';
@@ -1346,7 +1453,7 @@ export class HudController {
       nextThreshold: 0 | 2 | 3 | 4 | 5 | null;
       oneAway: boolean;
       summary: string;
-      tooltip: string;
+      tooltipCard: TooltipCardData;
       priority: number;
     }
 
@@ -1355,7 +1462,7 @@ export class HudController {
     for (const sid of SCHOOL_ORDER) {
       const def = SCHOOL_SET_DEFS[sid];
       const st = syn.schools[sid];
-      const members = SPIRIT_DEFS.filter((d) => d.school === sid).map((d) => d.name);
+      const members = SPIRIT_DEFS.filter((d) => d.school === sid).map((d) => ({ id: d.id, name: d.name }));
       const oneAway = st.nextThreshold !== null && st.nextThreshold - st.count === 1;
       const activeDef = st.tier >= 2 ? def.tiers.find((t) => t.tier === st.tier) : null;
       const nextDef = st.nextThreshold ? def.tiers.find((t) => t.tier === st.nextThreshold) : null;
@@ -1370,7 +1477,16 @@ export class HudController {
         nextThreshold: st.nextThreshold,
         oneAway,
         summary: activeDef ? activeDef.summary : nextDef ? `再加 {1} 件激活：${nextDef.summary}` : def.shortTag,
-        tooltip: this.buildTraitTooltip(def.name, def.shortTag, def.tiers, members),
+        tooltipCard: this.buildTraitTooltipCard(
+          def.name,
+          def.shortTag,
+          def.color,
+          st.count,
+          st.tier,
+          def.tiers,
+          members,
+          ownedSpirits
+        ),
         priority: (st.tier >= 2 ? 100 + st.tier * 10 : oneAway ? 50 : 0) + st.count,
       });
     }
@@ -1378,7 +1494,7 @@ export class HudController {
     for (const rid of ROLE_ORDER) {
       const def = ROLE_SET_DEFS[rid];
       const st = syn.roles[rid];
-      const members = SPIRIT_DEFS.filter((d) => d.role === rid).map((d) => d.name);
+      const members = SPIRIT_DEFS.filter((d) => d.role === rid).map((d) => ({ id: d.id, name: d.name }));
       const oneAway = st.nextThreshold !== null && st.nextThreshold - st.count === 1;
       const activeDef = st.tier >= 2 ? def.tiers.find((t) => t.tier === st.tier) : null;
       const nextDef = st.nextThreshold ? def.tiers.find((t) => t.tier === st.nextThreshold) : null;
@@ -1393,7 +1509,16 @@ export class HudController {
         nextThreshold: st.nextThreshold,
         oneAway,
         summary: activeDef ? activeDef.summary : nextDef ? `再加 {1} 件激活：${nextDef.summary}` : def.shortTag,
-        tooltip: this.buildTraitTooltip(def.name, def.shortTag, def.tiers, members),
+        tooltipCard: this.buildTraitTooltipCard(
+          def.name,
+          def.shortTag,
+          def.color,
+          st.count,
+          st.tier,
+          def.tiers,
+          members,
+          ownedSpirits
+        ),
         priority: (st.tier >= 2 ? 92 + st.tier * 10 : oneAway ? 44 : 0) + st.count,
       });
     }
@@ -1406,14 +1531,31 @@ export class HudController {
     const geoEntries = GEO_FORMATION_ORDER.map((gid) => {
       const def = GEO_FORMATION_DEFS[gid];
       const st = syn.geo[gid];
-      const tierLines = def.tiers
-        .map((t) => `[${t.badge}] ${t.name}（${t.condition.replace(/[\[\]{}]/g, '')}）：${t.detail.replace(/[\[\]{}]/g, '')}`)
-        .join(' | ');
+      const activeTierDef = st.tier > 0 ? def.tiers.find((t) => t.tier === st.tier) : null;
+      const tooltipCard: TooltipCardData = {
+        title: def.name,
+        subtitle: def.shortRule,
+        accentColor: def.color,
+        badges: [
+          activeTierDef
+            ? { text: `已激活 ${activeTierDef.badge}阵 · ${activeTierDef.name}`, tone: 'active' }
+            : { text: '未激活', tone: 'muted' },
+          { text: '几何阵法', tone: 'gold' },
+        ],
+        rows: def.tiers.map((t) => ({
+          badge: `${t.badge}阵`,
+          title: t.name,
+          condition: t.condition,
+          text: t.detail,
+          active: st.tier >= t.tier,
+          current: st.tier === t.tier,
+        })),
+      };
       return {
         id: gid,
         def,
         state: st,
-        tooltip: `${def.name}（${def.shortRule}）｜${tierLines}`,
+        tooltipCard,
       };
     });
 
@@ -1431,7 +1573,7 @@ export class HudController {
         const card = document.createElement('div');
         card.className = `synergy-item is-active is-geo-tier-${g.state.tier}`;
         card.style.setProperty('--syn-color', g.def.color);
-        card.dataset.tip = g.tooltip;
+        setStructuredTooltip(card, g.tooltipCard, { tapToOpen: true });
 
         const top = document.createElement('div');
         top.className = 'synergy-row-top';
@@ -1474,7 +1616,7 @@ export class HudController {
         const card = document.createElement('div');
         card.className = `synergy-item ${isActive ? 'is-active' : 'is-one-away'}${item.oneAway ? ' is-near-upgrade' : ''}`;
         card.style.setProperty('--syn-color', item.color);
-        card.dataset.tip = item.tooltip;
+        setStructuredTooltip(card, item.tooltipCard, { tapToOpen: true });
 
         const top = document.createElement('div');
         top.className = 'synergy-row-top';
@@ -1527,7 +1669,7 @@ export class HudController {
     if (dormantGeos.length > 0 || dormantTraits.length > 0) {
       const grp = document.createElement('div');
       grp.className = 'synergy-group-label';
-      grp.textContent = '未激活（悬停看条件）';
+      grp.textContent = '未激活（悬停/点击看条件）';
       this.elSynergyBadges.appendChild(grp);
 
       const grid = document.createElement('div');
@@ -1537,7 +1679,7 @@ export class HudController {
         const chip = document.createElement('span');
         chip.className = 'synergy-mini-chip is-geo-chip';
         chip.textContent = g.def.name;
-        chip.dataset.tip = g.tooltip;
+        setStructuredTooltip(chip, g.tooltipCard, { tapToOpen: true });
         grid.appendChild(chip);
       }
 
@@ -1545,7 +1687,7 @@ export class HudController {
         const chip = document.createElement('span');
         chip.className = 'synergy-mini-chip';
         chip.textContent = t.count > 0 ? `${t.name} ${t.count}/2` : t.name;
-        chip.dataset.tip = t.tooltip;
+        setStructuredTooltip(chip, t.tooltipCard, { tapToOpen: true });
         grid.appendChild(chip);
       }
       this.elSynergyBadges.appendChild(grid);
@@ -1583,7 +1725,15 @@ export class HudController {
       const def = PASSIVE_DEFS[id];
       const chip = document.createElement('span');
       chip.className = 'passive-chip';
-      chip.dataset.tip = `${def.name}：${def.description}`;
+      setStructuredTooltip(
+        chip,
+        {
+          title: def.name,
+          badges: stacks > 1 ? [{ text: `已叠 ×${stacks}`, tone: 'gold' }] : [{ text: '波次赏赐', tone: 'gold' }],
+          rows: [{ badge: '效果', text: def.description, active: true }],
+        },
+        { tapToOpen: true }
+      );
       chip.textContent = stacks > 1 ? `${def.name} ×${stacks}` : def.name;
       this.elPassiveTags.appendChild(chip);
     }
@@ -1807,7 +1957,23 @@ export class HudController {
 
       if (sp) {
         const def = SPIRIT_MAP[sp.defId];
-        slotEl.dataset.tip = `${def.name}${sp.tier >= 2 ? `（${TIER_NAMES[sp.tier]}）` : ''}：${def.description}（拖至商坊区可立即出售）`;
+        const schoolDef = SCHOOL_SET_DEFS[def.school];
+        const roleDef = ROLE_SET_DEFS[def.role];
+        setStructuredTooltip(slotEl, {
+          title: def.name,
+          subtitle: TIER_NAMES[sp.tier],
+          accentColor: def.visual.primary,
+          badges: [
+            { text: schoolDef.name, color: schoolDef.color },
+            { text: roleDef.name, color: roleDef.color },
+            { text: `计 ${getSpiritSetWeight(sp.tier)} 件`, tone: 'gold' },
+          ],
+          rows: [
+            { badge: '机制', text: def.description, tone: 'accent' },
+            { badge: '升阶', text: def.tierNote },
+          ],
+          footer: '拖至阵环落子 · 拖至商坊区松手即卖',
+        });
         const img = document.createElement('img');
         img.src = getSpiritIconDataUrl(sp.defId, sp.tier);
         img.alt = def.name;
@@ -1864,7 +2030,23 @@ export class HudController {
         s.selectedSlot?.kind === 'overflow' && s.selectedSlot.index === index;
       if (isSelected) slotEl.classList.add('is-selected');
 
-      slotEl.dataset.tip = `暂存灵匣 · ${def.name}${sp.tier >= 2 ? `（${TIER_NAMES[sp.tier]}）` : ''}：${def.description}（可拖至阵环、空置器灵囊或商坊出售区，亦参与三合一）`;
+      const schoolDef = SCHOOL_SET_DEFS[def.school];
+      const roleDef = ROLE_SET_DEFS[def.role];
+      setStructuredTooltip(slotEl, {
+        title: def.name,
+        subtitle: `暂存灵匣 · ${TIER_NAMES[sp.tier]}`,
+        accentColor: def.visual.primary,
+        badges: [
+          { text: schoolDef.name, color: schoolDef.color },
+          { text: roleDef.name, color: roleDef.color },
+          { text: `计 ${getSpiritSetWeight(sp.tier)} 件`, tone: 'gold' },
+        ],
+        rows: [
+          { badge: '机制', text: def.description, tone: 'accent' },
+          { badge: '升阶', text: def.tierNote },
+        ],
+        footer: '可拖至阵环、器灵囊或商坊出售，且参与 [三合一]',
+      });
 
       const img = document.createElement('img');
       img.src = getSpiritIconDataUrl(sp.defId, sp.tier);
@@ -1995,14 +2177,43 @@ export class HudController {
       const schoolDef = SCHOOL_SET_DEFS[def.school];
       const roleDef = ROLE_SET_DEFS[def.role];
       const nextUpgCost = Math.ceil(def.cost * (offer.tier === 1 ? 3.0 : 6.5));
-      const directMergeTip = buyState.directMerge
-        ? isBenchFull
-          ? '✦ 满囊直合：即使器灵囊已满也可直接买下并三合一升阶！ · '
-          : '✦ 直合升阶：已拥有 2 枚同名同阶，购入立刻三合一升阶返 +1 石！ · '
-        : buyState.fullBlocked
-          ? '器灵囊已满：请先出售/布阵腾出空位，或购买可直合升阶的器灵 · '
-          : '';
-      btn.dataset.tip = `${directMergeTip}${isWished ? '★ 已关注目标 · ' : ''}${def.name}${offer.tier >= 2 ? '（二阶）' : ''}（${schoolDef.name}·${roleDef.name}）：${def.description} 招募花费 ${offer.cost} 灵石；套装计 ${getSpiritSetWeight(offer.tier)} 件（Ⅲ阶计 2 件）；凑 3 同名免费三合一返 +1 石，或花 ${nextUpgCost} 灵石直升。`;
+      const shopRows: TooltipRow[] = [];
+      if (buyState.directMerge) {
+        shopRows.push({
+          badge: isBenchFull ? '满囊直合' : '直合升阶',
+          text: isBenchFull
+            ? '器灵囊已满仍可直接购入，立即触发 [三合一] 升阶返 {+1} 石！'
+            : '已持有 {2} 枚同名同阶，购入立即触发 [三合一] 升阶返 {+1} 石！',
+          active: true,
+          tone: 'gold',
+        });
+      } else if (buyState.fullBlocked) {
+        shopRows.push({
+          badge: '囊满',
+          text: '器灵囊已满：请先布阵或出售腾位，或购买可直合升阶的器灵。',
+          tone: 'warn',
+        });
+      }
+      shopRows.push(
+        { badge: '机制', text: def.description, tone: 'accent' },
+        { badge: '升阶', text: def.tierNote },
+        {
+          badge: '合成',
+          text: `凑 {3} 同名免费 [三合一] 返 {+1} 石 · 或花 {${nextUpgCost}} [灵石] 直升`,
+        }
+      );
+      setStructuredTooltip(btn, {
+        title: `${isWished ? '★ ' : ''}${def.name}`,
+        subtitle: offer.tier >= 2 ? '二阶器灵' : def.title,
+        accentColor: def.visual.primary,
+        badges: [
+          { text: schoolDef.name, color: schoolDef.color },
+          { text: roleDef.name, color: roleDef.color },
+          { text: `◆${offer.cost} 灵石`, tone: 'gold' },
+          { text: `计 ${getSpiritSetWeight(offer.tier)} 件`, tone: 'muted' },
+        ],
+        rows: shopRows,
+      });
 
       const img = document.createElement('img');
       img.src = getSpiritIconDataUrl(offer.defId, offer.tier);
@@ -2165,11 +2376,40 @@ export class HudController {
           pillBtn.type = 'button';
           pillBtn.className = `wish-preset-pill is-grade-${gKey}${isLit ? ' is-complete' : needsDirOnly ? ' is-need-dir' : ''}`;
           pillBtn.dataset.followedPresetId = pid;
-          pillBtn.dataset.tip = isLit
-            ? `${preset.name}（${gMeta.label} · 已启阵！）点击取消关注该阵法`
-            : needsDirOnly
-              ? `${preset.name}（${gMeta.label} · 器灵已摆齐！）只需在左上角切换转向：${wrongDirs.join('、')} 即可立刻启阵；点击取消关注`
-              : `${preset.name}（${gMeta.label} · 进度 ${matched}/${total}）｜仍缺：${missingDesc.slice(0, 6).join('、')}${missingDesc.length > 6 ? '…' : ''}${wrongDirs.length > 0 ? `｜转向：${wrongDirs.join('、')}` : ''}｜点击取消关注`;
+          const pillRows: TooltipRow[] = [];
+          if (isLit) {
+            pillRows.push({
+              badge: '状态',
+              text: `${preset.effectTitle} 已启阵生效！`,
+              active: true,
+              tone: 'gold',
+            });
+          } else {
+            if (missingDesc.length > 0) {
+              pillRows.push({
+                badge: '仍缺',
+                text: `${missingDesc.slice(0, 6).join(' · ')}${missingDesc.length > 6 ? ' …' : ''}`,
+              });
+            }
+            if (wrongDirs.length > 0) {
+              pillRows.push({
+                badge: '转向',
+                text: `左上角切换：${wrongDirs.join(' · ')}`,
+                tone: 'warn',
+              });
+            }
+          }
+          setStructuredTooltip(pillBtn, {
+            title: preset.name,
+            subtitle: preset.effectTitle,
+            accentColor: preset.accentColor,
+            badges: [
+              { text: gMeta.label, tone: isLit ? 'active' : 'gold' },
+              { text: isLit ? '已启阵' : `进度 ${matched}/${total}`, tone: isLit ? 'active' : 'muted' },
+            ],
+            rows: pillRows,
+            footer: '点击取消关注该阵法',
+          });
 
           const seal = document.createElement('span');
           seal.className = `grade-seal grade-${gKey} is-xs`;

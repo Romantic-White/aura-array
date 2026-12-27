@@ -1102,7 +1102,15 @@ export class CodexModalController {
         pip.className = `geo-seal-pip tier-${t.tier} is-lit`;
         pip.textContent = t.badge;
         const txt = document.createElement('span');
-        renderRichText(txt, `${t.name}（${t.condition}）：${t.detail}`);
+        const titleStrong = document.createElement('strong');
+        titleStrong.textContent = `${t.name} `;
+        const condSpan = document.createElement('span');
+        condSpan.className = 'codex-tier-cond';
+        renderRichText(condSpan, `（${t.condition}）`);
+        const sep = document.createTextNode('：');
+        const detailSpan = document.createElement('span');
+        renderRichText(detailSpan, t.detail);
+        txt.append(titleStrong, condSpan, sep, detailSpan);
         row.append(pip, txt);
         rows.appendChild(row);
       }
@@ -1281,7 +1289,11 @@ export class CodexModalController {
       bead.style.setProperty('--syn-color', color);
       bead.textContent = String(t.tier);
       const txt = document.createElement('span');
-      renderRichText(txt, `${t.name}：${t.detail}`);
+      const titleStrong = document.createElement('strong');
+      titleStrong.textContent = `${t.name}：`;
+      const detailSpan = document.createElement('span');
+      renderRichText(detailSpan, t.detail);
+      txt.append(titleStrong, detailSpan);
       row.append(bead, txt);
       rows.appendChild(row);
     }

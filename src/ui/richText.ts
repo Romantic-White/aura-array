@@ -3,6 +3,8 @@ export type KeywordTone = 'thunder' | 'frost' | 'fire' | 'guard' | 'attack' | 'a
 const KEYWORD_TONES: Record<string, KeywordTone> = {
   // 雷电系 (紫/靛)
   天雷: 'thunder',
+  连锁: 'thunder',
+  麻痹: 'thunder',
   紫霄雷: 'thunder',
   紫霄雷印: 'thunder',
   阵眼天雷: 'thunder',
@@ -38,6 +40,8 @@ const KEYWORD_TONES: Record<string, KeywordTone> = {
 
   // 火焰爆发系 (朱砂红)
   引爆: 'fire',
+  自爆: 'fire',
+  殉爆: 'fire',
   灼烧: 'fire',
   灼墨: 'fire',
   流火: 'fire',
@@ -84,6 +88,11 @@ const KEYWORD_TONES: Record<string, KeywordTone> = {
 
   // 攻伐弹幕与剑宗系 (鎏金/玄青)
   穿透: 'attack',
+  分裂: 'attack',
+  暴击: 'attack',
+  暴击率: 'attack',
+  破盾: 'attack',
+  破锋: 'attack',
   追踪: 'attack',
   激光: 'attack',
   飞剑: 'attack',
@@ -161,10 +170,31 @@ function resolveTone(word: string): KeywordTone {
 }
 
 const TOKEN_REGEX = /\[([^\[\]]+)\]|\{([^{}]+)\}/g;
+const AUTO_NUM_REGEX =
+  /([+\-]?\d+(?:\.\d+)?(?:%|s|×|px|件|枚|名|柄|跳|道|层|段|点|石|格|波|子|次|秒))/g;
+
+function appendPlainWithNumbers(frag: DocumentFragment, plain: string): void {
+  let cursor = 0;
+  AUTO_NUM_REGEX.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = AUTO_NUM_REGEX.exec(plain)) !== null) {
+    if (m.index > cursor) {
+      frag.appendChild(document.createTextNode(plain.slice(cursor, m.index)));
+    }
+    const strong = document.createElement('strong');
+    strong.className = 'stat-val';
+    strong.textContent = m[1];
+    frag.appendChild(strong);
+    cursor = AUTO_NUM_REGEX.lastIndex;
+  }
+  if (cursor < plain.length) {
+    frag.appendChild(document.createTextNode(plain.slice(cursor)));
+  }
+}
 
 /**
- * Safely parses `[keyword]` into colored Xuan-paper badges and `{value}` into bold stat spans.
- * Uses pure DOM node creation (never innerHTML).
+ * Safely parses `[keyword]` into colored Xuan-paper badges and `{value}` (plus bare stat values)
+ * into bold stat spans. Uses pure DOM node creation (never innerHTML).
  */
 export function createRichFragment(template: string): DocumentFragment {
   const frag = document.createDocumentFragment();
@@ -174,7 +204,7 @@ export function createRichFragment(template: string): DocumentFragment {
   let match: RegExpExecArray | null;
   while ((match = TOKEN_REGEX.exec(template)) !== null) {
     if (match.index > lastIndex) {
-      frag.appendChild(document.createTextNode(template.slice(lastIndex, match.index)));
+      appendPlainWithNumbers(frag, template.slice(lastIndex, match.index));
     }
     if (match[1] !== undefined) {
       const kw = document.createElement('span');
@@ -191,7 +221,7 @@ export function createRichFragment(template: string): DocumentFragment {
   }
 
   if (lastIndex < template.length) {
-    frag.appendChild(document.createTextNode(template.slice(lastIndex)));
+    appendPlainWithNumbers(frag, template.slice(lastIndex));
   }
   return frag;
 }
